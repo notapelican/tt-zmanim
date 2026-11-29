@@ -48,6 +48,18 @@ zip/upload. Cutting a release is a tag push; see `RELEASING.md`.
    (blue "zman" badge) are not. A ⚠ appears if an edit crosses a halachic bound
    — allowed, but check. **Revert** returns a line to the calculated value.
 3. Add/remove lines and notes as needed. Give it a **Title**, set status, **Save**.
+   - **School holidays** (the tick-boxes under each week's heading): tick the
+     weekdays school is out and that week prints the 9:15am Shacharis on those
+     days — "Mon.–Thurs. 6:15am & 7:30am; Fri. 6:15am, 7:30am & 9:15am". **All
+     week** ticks all five. Nothing is ticked by default: term dates are not
+     something the generator can know, so this is set per sheet and saved with
+     it. Public holidays, Chol HaMoed and 11–21 Tishrei need no ticking — the
+     9:15am is already there.
+   - **Chanukah** needs nothing from you: the yellow notice, "Mincha and
+     Chanukah candles in shule", the 9:00pm Maariv, the single Friday Mincha
+     and the lighting order for both Friday minyanim are generated. Every one
+     of those lines can still be edited or removed like any other (e.g. a
+     Sunday whose time is not settled: remove or retime that line by hand).
 4. **Export**: PDF (print), PNG square (a 1:1 2160×2160 WhatsApp image — the
    shape WhatsApp shows in full, padded so a crop cannot clip a time), PNG
    portrait (3:4 for social/screens), or Word. Both images cover the first

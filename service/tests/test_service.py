@@ -256,6 +256,79 @@ def test_davening_override_flows_through():
     assert all(e["rule_id"] != rule_id for e in r.json()["days"][0]["entries"])
 
 
+def test_chanukah_week_through_the_service():
+    """A Chanukah week over HTTP: the notice arrives as its own line kind, the
+    printed sheet boxes it, and candle lighting keeps its own line for the
+    highlights even though the regular-minyan section leads with a sentence."""
+    week = {"start": "2026-12-06", "end": "2026-12-12"}
+    r = client.post("/generate", json=week, headers=AUTH)
+    assert r.status_code == 200, r.text
+    block = r.json()["blocks"][0]
+    by_id = {e["rule_id"]: e for e in block["entries"]}
+    assert by_id["sd_chanukah_notice"]["kind"] == "notice"
+    assert "Light at home from 7:58pm" in by_id["sd_chanukah_notice"]["label"]
+    assert by_id["sd_chanukah_mincha"]["time"] == "18:20"
+    assert by_id["sd_chanukah_es_mincha"]["time"] == "18:23"
+    assert block["chanukah_nights"]["2026-12-06"] == 3
+
+    html = client.post("/render/html", json=week, headers=AUTH).json()["html"]
+    assert 'class="noticebox"' in html and "row barline" in html
+    modern = client.post("/render/html", json={**week, "template": "modern"},
+                         headers=AUTH).json()["html"]
+    assert 'class="notice"' in modern
+
+    hl = client.post("/highlights", json=week, headers=AUTH).json()["weeks"][0]
+    assert [(i["date"], i["time"]) for i in hl["items"] if i["kind"] == "candles"] \
+        == [("2026-12-11", "19:41")]
+
+
+def test_school_holidays_flow_through():
+    """The week's school-holiday days ride in `overrides` under a reserved id,
+    so they reach /generate and /davening by the road line edits already take."""
+    ov = {"week:2026-12-06|school_holidays": {"days": ["Fri."]}}
+    week = {"start": "2026-12-06", "end": "2026-12-12"}
+
+    plain = client.post("/generate", json=week, headers=AUTH).json()["blocks"][0]
+    assert plain["school_holidays"] == []
+    assert not any(e["rule_id"] == "shacharis_wk_3" for e in plain["entries"])
+
+    block = client.post("/generate", json={**week, "overrides": ov},
+                        headers=AUTH).json()["blocks"][0]
+    assert block["school_holidays"] == ["Fri."]
+    late = [e for e in block["entries"] if e["rule_id"] == "shacharis_wk_3"]
+    assert [(e["day_spec"], e["time"]) for e in late] == [("Fri.", "09:15")]
+
+    def shacharis(day, overrides=None):
+        body = {"start": day, "end": day}
+        if overrides is not None:
+            body["overrides"] = overrides
+        r = client.post("/davening", json=body, headers=AUTH)
+        assert r.status_code == 200, r.text
+        return [e["time"] for e in r.json()["days"][0]["entries"] if e["label"] == "Shacharis"]
+
+    assert shacharis("2026-12-11") == ["06:15", "07:30"]
+    assert shacharis("2026-12-11", ov) == ["06:15", "07:30", "09:15"]
+    assert shacharis("2026-12-10", ov) == ["06:15", "07:30"]
+
+
+def test_retired_daily_915_profile_is_ignored():
+    """A profile set stored while the daily "weekday_915" profile existed must
+    not go on printing a 9:15am Shacharis on every weekday."""
+    stale = profiles_to_json(DEFAULT_PROFILES) + [{
+        "id": "weekday_915", "name": "Weekday 9:15am Shacharis",
+        "condition": {"type": "since", "since_date": "2026-10-05", "children": []},
+        "rules": [{"id": "shacharis_wk_3", "section": "weekday_davening",
+                   "label": "Shacharis", "timing": {"type": "fixed", "time": "09:15"},
+                   "day_spec": "Mon.–Fri.", "after": "shacharis_wk_2"}],
+    }]
+    r = client.post("/generate", json={"start": "2026-11-15", "end": "2026-11-21",
+                                       "profiles": stale}, headers=AUTH)
+    assert r.status_code == 200, r.text
+    block = r.json()["blocks"][0]
+    assert "weekday_915" not in block["active_profiles"]
+    assert not any(e["rule_id"] == "shacharis_wk_3" for e in block["entries"])
+
+
 def test_auth_required():
     assert client.post("/generate", json={"start": START, "end": END}).status_code == 401
     assert client.post("/highlights", json={"start": START, "end": END}).status_code == 401

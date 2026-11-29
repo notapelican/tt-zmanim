@@ -366,7 +366,11 @@
 		var timeInput = el( 'input', 'time' );
 		timeInput.type = 'time';
 		timeInput.value = entry.time || '';
-		timeInput.disabled = ( 'zman' === entry.kind ) || ! editable; // astronomical times are not editable
+		// Astronomical times are not editable; a sentence or a boxed notice
+		// (Chanukah) has no time at all — it can only be removed.
+		var noTime = ( 'freetext' === entry.kind || 'notice' === entry.kind );
+		timeInput.disabled = ( 'zman' === entry.kind ) || noTime || ! editable;
+		if ( noTime ) { timeInput.style.visibility = 'hidden'; }
 		row.appendChild( timeInput );
 
 		var acts = el( 'div', 'acts' );
@@ -594,6 +598,57 @@
 		return wrap;
 	}
 
+	/**
+	 * School holidays, per week: which of Mon.–Fri. get the 9:15am Shacharis.
+	 *
+	 * Term dates are not something the engine can calculate, so this is the one
+	 * schedule decision made per sheet rather than by rule. It rides in the line
+	 * overrides under a reserved id — "week:<sunday>|school_holidays" — so it is
+	 * saved, archived and reprinted with the sheet like any other edit. The
+	 * engine echoes what it applied as block.school_holidays; public holidays
+	 * and Chol HaMoed need nothing here (the engine already knows them).
+	 */
+	var SCHOOL_DAYS = [ 'Mon.', 'Tues.', 'Wed.', 'Thurs.', 'Fri.' ];
+	var SCHOOL_KEY = 'school_holidays';
+
+	function schoolHolidays( block ) {
+		var key = blockKey( block ) + '|' + SCHOOL_KEY;
+		var stored = state.overrides.lines[ key ];
+		var current = ( stored && stored.days ) || block.school_holidays || [];
+		var wrap = el( 'div', 'ttcc-school' );
+		wrap.appendChild( el( 'span', 'ttcc-school-title', 'School holidays' ) );
+
+		var boxes = [];
+		function commit() {
+			var days = SCHOOL_DAYS.filter( function ( d, i ) { return boxes[ i ].checked; } );
+			if ( days.length ) { state.overrides.lines[ key ] = { days: days }; }
+			else { delete state.overrides.lines[ key ]; }
+			refresh( true );
+		}
+		SCHOOL_DAYS.forEach( function ( day ) {
+			var lab = el( 'label', 'ttcc-school-day' );
+			var cb = el( 'input' );
+			cb.type = 'checkbox';
+			cb.checked = current.indexOf( day ) !== -1;
+			cb.addEventListener( 'change', commit );
+			boxes.push( cb );
+			lab.appendChild( cb );
+			lab.appendChild( document.createTextNode( ' ' + day ) );
+			wrap.appendChild( lab );
+		} );
+
+		var all = el( 'button', 'button button-small', current.length === SCHOOL_DAYS.length ? 'None' : 'All week' );
+		all.type = 'button';
+		all.addEventListener( 'click', function () {
+			var on = current.length !== SCHOOL_DAYS.length;
+			boxes.forEach( function ( cb ) { cb.checked = on; } );
+			commit();
+		} );
+		wrap.appendChild( all );
+		wrap.appendChild( el( 'span', 'ttcc-hint', 'Adds the 9:15am Shacharis on the ticked days.' ) );
+		return wrap;
+	}
+
 	function buildEditor( doc ) {
 		var root = $( 'ttcc-editor' );
 		root.innerHTML = '';
@@ -604,6 +659,7 @@
 		doc.blocks.forEach( function ( block ) {
 			var b = el( 'div', 'ttcc-block' );
 			b.appendChild( el( 'h3', '', block.title || ( block.weekday ? ( block.weekday + ' ' + ( block.hebrew_date || '' ) ) : 'Block' ) ) );
+			if ( 'week' === block.type ) { b.appendChild( schoolHolidays( block ) ); }
 
 			var curSection = '__none__';
 			( block.entries || [] ).forEach( function ( entry ) {

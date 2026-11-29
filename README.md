@@ -60,6 +60,13 @@ See `WARPLAN.md` for the full plan and phase gates.
     with date-range/DST/zman activation conditions), `ScheduleRule` (zman-anchored
     with rounding + halachic bound / fixed-clock / manual override — overrides
     always win), `NoteTemplate`, `Timesheet`.
+  - `chanukah.py` — Chanukah on the weekly sheet: the boxed notice (when to
+    light at home), "Mincha and Chanukah candles in shule" before plag with
+    Maariv at 9:00pm on the weeknights of lighting, the single Erev Shabbos
+    Mincha with both minyanim's lighting order, and the Motzaei Shabbos line.
+    Follows the *lighting* (`luach.chanukah_night`), not the day, across all
+    six weekdays 25 Kislev can fall on. Applied from `special_days.py`; every
+    line is an `sd_chanukah_*` id and removable per sheet.
   - `assemble.py` — `generate(start, end)`: combines zmanim + luach + rules into
     plain-data week/day blocks (no layout/styling; see RENDERER-CONTRACT.md).
   - `highlights.py` — per-week Shabbos/Yom Tov headline times (candle lighting,
@@ -83,6 +90,9 @@ See `WARPLAN.md` for the full plan and phase gates.
     (Tehillim, Chassidus, Shabbos Shacharis) carry neither a `date` nor a
     `day_spec`, only a section, and a first attempt that filtered on
     entry-level fields silently dropped all of them.
+  - `validate_chanukah.py` — Chanukah against the shul's own sheets
+    (5782–5787), a century's sweep of every calendar shape, and the late
+    (school-holiday / Chol HaMoed) Shacharis.
   - `validate.py` / `validate_luach.py` / `validate_rules.py` /
     `validate_dayview.py` / `validate_davening.py` — golden regressions
     against all 27 fixtures (Phase 1 zmanim: 782/895 exact with every residual
@@ -122,8 +132,9 @@ python3 engine/validate_luach.py   # luach layer; exits nonzero on regression
 python3 engine/validate_rules.py   # schedule rules + profiles; exits nonzero on regression
 python3 -m engine.validate_dayview  # display layer: hebrew letters, chabad days, /day payload
 python3 -m engine.validate_davening # per-day minyan resolution behind /davening
+python3 -m engine.validate_chanukah # Chanukah weeks + the late (school-holiday) Shacharis
 
-# validate_dayview.py and validate_davening.py use package-relative imports, so
+# validate_dayview.py, validate_davening.py and validate_chanukah.py use package-relative imports, so
 # they need `-m engine.<name>` (run from the repo root); the -py invocation
 # above will fail with "attempted relative import with no known parent package".
 ```
@@ -157,7 +168,7 @@ git checkout main && git pull    # 1. get the merged code
 ./deploy-service.sh              # 2. runs the regressions, deploys, verifies /health
 ```
 
-`deploy-service.sh` is the supported way in. It runs the five golden
+`deploy-service.sh` is the supported way in. It runs the six golden
 regressions, deploys with the flags below, and then checks `/health` actually
 answers — so a broken deploy fails in front of you instead of silently taking
 the plugin offline. `--skip-tests` skips step one; `SERVICE=` / `REGION=`
@@ -238,7 +249,7 @@ survives a deploy from here the same as from a terminal.
 cd /path/to/tt-zmanim                          # NOT your home directory
 python3 engine/validate.py && python3 engine/validate_luach.py \
   && python3 engine/validate_rules.py && python3 -m engine.validate_dayview \
-  && python3 -m engine.validate_davening                                     # must pass
+  && python3 -m engine.validate_davening && python3 -m engine.validate_chanukah   # must pass
 gcloud run services list                       # find your region if unsure
 gcloud run deploy ttcc-sheet-service --source . --region <region> \
   --allow-unauthenticated --memory 2Gi --cpu 1 --concurrency 4 \

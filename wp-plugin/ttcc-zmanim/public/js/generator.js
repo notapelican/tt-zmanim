@@ -684,9 +684,13 @@
 			var time = el( 'input' );
 			time.type = 'time';
 			time.value = entry.time || '';
-			time.disabled = isZman || ! editable;   // astronomical times are never editable
+			// Astronomical times are never editable; a sentence or a boxed
+			// notice (Chanukah) has no time at all — it can only be hidden.
+			var noTime = ( 'freetext' === entry.kind || 'notice' === entry.kind );
+			time.disabled = isZman || noTime || ! editable;
 			time.setAttribute( 'aria-label', ( entry.label || '' ) + ' — ' + cfg.i18n.time );
-			if ( time.disabled ) { time.title = cfg.i18n.tagZman; }
+			if ( noTime ) { time.style.visibility = 'hidden'; }
+			else if ( time.disabled ) { time.title = cfg.i18n.tagZman; }
 			row.appendChild( time );
 
 			var warn = el( 'div', 'tg-warn' );
@@ -1008,6 +1012,58 @@
 			return wrap;
 		}
 
+		/**
+		 * School holidays, per week: which of Mon.–Fri. get the 9:15am
+		 * Shacharis. Term dates cannot be calculated, so this is set by hand —
+		 * carried in the line overrides under the reserved id
+		 * "week:<sunday>|school_holidays". The engine echoes what it applied as
+		 * block.school_holidays, which is how a setting saved by the shul shows
+		 * up ticked here; once touched, the visitor's own list (even an empty
+		 * one) is sent, so unticking a saved day really removes it.
+		 */
+		var SCHOOL_DAYS = [ 'Mon.', 'Tues.', 'Wed.', 'Thurs.', 'Fri.' ];
+
+		function schoolHolidays( block ) {
+			var key = blockKey( block ) + '|school_holidays';
+			var mine = state.overrides.lines[ key ];
+			var current = ( mine && mine.days ) || block.school_holidays || [];
+			var wrap = el( 'div', 'tg-school' );
+			wrap.appendChild( el( 'span', 'tg-school-title', cfg.i18n.schoolHolidays ) );
+
+			var boxes = [];
+			function commit() {
+				state.overrides.lines[ key ] = {
+					days: SCHOOL_DAYS.filter( function ( d, i ) { return boxes[ i ].checked; } )
+				};
+				ui.reset.hidden = ! hasEdits();
+				refresh( true );
+			}
+			var days = el( 'span', 'tg-school-days' );
+			SCHOOL_DAYS.forEach( function ( day ) {
+				var lab = el( 'label', 'tg-school-day' );
+				var cb = el( 'input' );
+				cb.type = 'checkbox';
+				cb.checked = current.indexOf( day ) !== -1;
+				cb.addEventListener( 'change', commit );
+				boxes.push( cb );
+				lab.appendChild( cb );
+				lab.appendChild( el( 'span', '', day ) );
+				days.appendChild( lab );
+			} );
+			wrap.appendChild( days );
+
+			var whole = current.length === SCHOOL_DAYS.length;
+			var all = el( 'button', 'tg-mini', whole ? cfg.i18n.schoolNone : cfg.i18n.schoolAll );
+			all.type = 'button';
+			all.addEventListener( 'click', function () {
+				boxes.forEach( function ( cb ) { cb.checked = ! whole; } );
+				commit();
+			} );
+			wrap.appendChild( all );
+			wrap.appendChild( el( 'span', 'tg-school-hint', cfg.i18n.schoolHint ) );
+			return wrap;
+		}
+
 		function buildEditor() {
 			var body = ui.editorBody;
 			body.innerHTML = '';
@@ -1029,6 +1085,7 @@
 				head.appendChild( add.button );
 				wrap.appendChild( head );
 				wrap.appendChild( add.form );
+				if ( 'week' === block.type ) { wrap.appendChild( schoolHolidays( block ) ); }
 
 				var section = null;   // sentinel: no printed section seen yet
 				( block.entries || [] ).forEach( function ( entry ) {

@@ -106,8 +106,22 @@ condition explains them.
 **Chanukah Fridays (4 lines).** When Erev Shabbos is Chanukah, the early
 section is restructured (Chanukah lighting at plag, Shabbos candles at the
 regular time, Kabbolas Shabbos 7:30pm fixed) and the weekday line becomes
-"Mincha and Chanukah candles in shule". A Chanukah variant of the Erev-Shabbos
-sections is Phase-4 dashboard work; per-sheet override until then.
+"Mincha and Chanukah candles in shule". **Now generated** (engine/chanukah.py,
+regression engine/validate_chanukah.py): these rows still score as misses in
+validate_rules.py only because that script scores the bare rules engine, not
+the assembled week. Recovered: weeknight Mincha = earliest plag of the nights
+covered − 10, to the nearest 5 (6 of 7 printed times); Maariv 9:00pm; "light at
+home from" = latest shkia of those nights (6 of 6); Friday's one Mincha = plag
+− 10; early-minyan Shabbos lighting "completed by" = regular candle lighting
+down to the 5-minute mark, capped at 7:40pm, with Kabbolas Shabbos 10 minutes
+before it (shul-confirmed, 5787).
+
+**The 9:15am weekday Shacharis** is not a daily minyan and not a profile: it
+runs Mon.–Fri. on school holidays (set per week by the operator — term dates
+are not computable), on Chol HaMoed and across 11–21 Tishrei, beside the
+Sunday/public-holiday set that always had it. A short-lived `weekday_915`
+profile that printed it every weekday from 5 Oct 2026 was a misreading of a
+school-holiday week and is retired (`rules.RETIRED_PROFILE_IDS`).
 
 **One-off specials (7 lines).** Bereishis 5782 double Shacharis (9:30 inside /
 10:30 outside — COVID era), Pesach-week Shacharis 7:00am "note early start",

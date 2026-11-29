@@ -51,6 +51,10 @@ class TTCC_Zmanim_Generator {
 
 	/** Override-payload caps (a normal sheet uses a handful of each). */
 	const MAX_LINE_EDITS  = 200;
+
+	/** Reserved override id carrying a week's school-holiday days. */
+	const SCHOOL_HOLIDAYS_KEY = 'school_holidays';
+	const SCHOOL_DAYS         = array( 'Mon.', 'Tues.', 'Wed.', 'Thurs.', 'Fri.' );
 	const MAX_NOTE_BLOCKS = 60;
 	const MAX_ADDED_NOTES = 12;
 
@@ -340,6 +344,10 @@ class TTCC_Zmanim_Generator {
 			'position'              => __( 'Where it goes', 'ttcc-zmanim' ),
 			'atSectionEnd'          => __( 'At the end of the section', 'ttcc-zmanim' ),
 			'after'                 => __( 'After:', 'ttcc-zmanim' ),
+			'schoolHolidays'        => __( 'School holidays', 'ttcc-zmanim' ),
+			'schoolAll'             => __( 'All week', 'ttcc-zmanim' ),
+			'schoolNone'            => __( 'None', 'ttcc-zmanim' ),
+			'schoolHint'            => __( 'Adds the 9:15am Shacharis on the ticked days.', 'ttcc-zmanim' ),
 			'tagAdjusted'           => __( 'adjusted', 'ttcc-zmanim' ),
 			'tagAdded'              => __( 'added', 'ttcc-zmanim' ),
 			'tagZman'               => __( 'Calculated from the zmanim — not editable', 'ttcc-zmanim' ),
@@ -670,9 +678,13 @@ class TTCC_Zmanim_Generator {
 				continue;
 			}
 			$rule_id = substr( $key, strpos( $key, '|' ) + 1 );
-			$line    = ( 0 === strpos( $rule_id, 'add:' ) )
-				? self::sanitize_added_line( $val, $rule_id )
-				: self::sanitize_line_edit( $val );
+			if ( self::SCHOOL_HOLIDAYS_KEY === $rule_id ) {
+				$line = ( 0 === strpos( $key, 'week:' ) ) ? self::sanitize_school_holidays( $val ) : null;
+			} else {
+				$line = ( 0 === strpos( $rule_id, 'add:' ) )
+					? self::sanitize_added_line( $val, $rule_id )
+					: self::sanitize_line_edit( $val );
+			}
 			if ( null !== $line ) {
 				$out['lines'][ $key ] = $line;
 			}
@@ -711,6 +723,27 @@ class TTCC_Zmanim_Generator {
 		}
 
 		return $out;
+	}
+
+	/**
+	 * The week's school-holiday days: {"days":["Mon.", …]}, Mon.–Fri. only, in
+	 * the engine's own printed abbreviations (engine/assemble.py
+	 * school_holiday_days). Not a line edit — it rides under a reserved rule id
+	 * so it is scoped, saved and merged exactly as one. An EMPTY list is kept:
+	 * it is how a visitor unticks a day the shul's saved sheet had ticked.
+	 */
+	private static function sanitize_school_holidays( $val ) {
+		$raw = ( isset( $val['days'] ) && is_array( $val['days'] ) ) ? $val['days'] : null;
+		if ( null === $raw ) {
+			return null;
+		}
+		$days = array();
+		foreach ( self::SCHOOL_DAYS as $day ) {
+			if ( in_array( $day, $raw, true ) ) {
+				$days[] = $day;
+			}
+		}
+		return array( 'days' => $days );
 	}
 
 	/** {"suppress":true} or {"time":"HH:MM"} — anything else is dropped. */

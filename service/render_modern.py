@@ -105,6 +105,10 @@ html,body{margin:0;padding:0;background:var(--paper);color:var(--ink);
 .foot-notes{margin-top:10px;border-top:1px solid var(--ink);padding-top:6px;}
 .note{color:var(--muted);font-style:italic;margin:2px 0;font-size:.82em;}
 .freeline{color:var(--ink);font-weight:600;padding:1.5px 0;font-size:1em;border-bottom:1px solid var(--hair);}
+.freeline.bullet::before{content:"\\2022\\00a0\\00a0";color:var(--accent-2);}
+.notice{margin-top:7px;padding:5px 8px;border-radius:6px;background:#fbf6e3;
+  border-left:3px solid var(--accent-2);color:var(--ink);font-weight:600;font-size:.92em;}
+.row.strong .lbl{color:var(--ink);font-weight:600;font-style:italic;}
 
 /* Shared (4-up grid / two-column) pages: tighten spacing further so four week
    cards fit; the fit-to-page pass then normalizes any remainder. The page
@@ -120,6 +124,7 @@ html,body{margin:0;padding:0;background:var(--paper);color:var(--ink);
    Shacharis line) wrap onto its own right-aligned line instead of clipping. */
 .page.many .row .val{white-space:normal;text-align:right;min-width:0;}
 .page.many .callout{margin-top:5px;padding:4px 7px;}
+.page.many .notice{margin-top:5px;padding:4px 7px;}
 .page.many .notes{margin-top:5px;padding-top:4px;}
 """
 
@@ -415,7 +420,20 @@ class _SectionBuilder:
                 self.parts.append(f'<div class="callout">{_esc(it[1])}</div>')
             elif kind == "freeline":
                 self._ensure_plain()
-                self.parts.append(f'<div class="freeline">{_esc(it[1])}</div>')
+                cls = "freeline bullet" if len(it) > 2 and it[2] else "freeline"
+                self.parts.append(f'<div class="{cls}">{_esc(it[1])}</div>')
+            elif kind == "noticebox":
+                # A boxed notice under the zmanim (Chanukah). Its own class,
+                # not the fast callout's: this is information, not a warning.
+                self._close()
+                self.parts.append(f'<div class="notice">{_esc(it[1])}</div>')
+            elif kind == "barline":
+                # A one-row section (the Erev Shabbos Chanukah Mincha): the
+                # section heading, then its single row.
+                self._open_titled(it[1], "blue")
+                self.parts.append(
+                    f'<div class="row strong"><span class="lbl">{_esc(it[2])}</span>'
+                    f'<span class="val">{_esc(it[3])}</span></div>')
             elif kind == "note":
                 self._ensure_plain()
                 self.parts.append(f'<div class="note">{_esc(it[1])}</div>')

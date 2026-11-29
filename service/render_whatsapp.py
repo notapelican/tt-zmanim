@@ -22,6 +22,7 @@ from datetime import date as _date
 from datetime import timedelta as _td
 
 from engine.render_docx import (
+    EARLY_ES,
     KEY_TIMES,
     SHABBOS_DAY,
     WEEKDAY,
@@ -36,6 +37,7 @@ SHORT_NAME = "Tzemach Tzedek"
 
 # label keyword (lowercase, first match wins) -> emoji
 _EMOJI = (
+    ("chanukah", "🕎"),     # before "candle": the shul's lighting is not Shabbos candles
     ("candle", "🕯️🕯️"),
     ("kabbol", "🎶"),
     ("kabbal", "🎶"),
@@ -74,6 +76,8 @@ def _week_message(block: dict) -> str:
     erev: list[tuple[str, str]] = []
     shab: list[tuple[str, str]] = []
     fasts: list[str] = []
+    notices: list[str] = []
+    shared_mincha = False
     cat = None
     for it in items:
         kind = it[0]
@@ -81,6 +85,17 @@ def _week_message(block: dict) -> str:
             continue
         if kind == "fastbox":
             fasts.append(it[1])
+            continue
+        if kind == "noticebox":
+            notices.append(it[1])     # Chanukah: when to light, and that Friday differs
+            continue
+        if kind == "barline":
+            # A one-row section — the Erev Shabbos Chanukah Mincha. The bar is
+            # its name ("Erev Shabbos Mincha"); under the Erev Shabbos heading
+            # only the tefilla is left to say.
+            cat = "erev"
+            shared_mincha = True
+            erev.append((f"{it[1].split(' ')[-1]} {it[2]}".strip(), it[3]))
             continue
         if kind == "note":
             continue  # rendered from block["notes"] below
@@ -94,6 +109,12 @@ def _week_message(block: dict) -> str:
                 cat = "shab"
             else:
                 cat = "erev"           # candle lighting / early minyan sections
+                if shared_mincha:
+                    # Erev Shabbos Chanukah: both minyanim carry a sentence
+                    # about lighting, and flattened into one list they cannot
+                    # be told apart without saying which is which.
+                    erev.append((None, "_Early minyan_" if text == EARLY_ES
+                                 else "_Regular minyan_"))
             continue
         if kind == "subhead":
             if it[1] == KEY_TIMES:
@@ -121,6 +142,13 @@ def _week_message(block: dict) -> str:
                 shab.append((lbl, val))
 
     out: list[str] = [f"*🕍 {SHORT_NAME} – {head} ({civ})*", ""]
+
+    # Ahead of the davening times, as on the sheet: the notice is what tells
+    # the reader why this week's Mincha and Maariv are where they are.
+    if notices:
+        for n in notices:
+            out.append(f"🕎 {n}")
+        out.append("")
 
     for lbl, val in weekday:
         if lbl is None:
