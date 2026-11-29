@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       skip_tests:
-        description: 'Skip the five golden regressions (only if they just passed on this commit)'
+        description: 'Skip the six golden regressions (only if they just passed on this commit)'
         type: boolean
         default: false
 

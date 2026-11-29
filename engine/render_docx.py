@@ -53,12 +53,18 @@ WEEKDAY = "Davening times during the week"
 EARLY_ES = "Erev Shabbos early minyan (and essential halachic details)"
 KEY_TIMES = "Erev Shabbos key times"
 SHABBOS_DAY = "Shabbos Day and Motzaei Shabbos"
+# Erev Shabbos Chanukah: the one Mincha both minyanim share (engine/chanukah.py).
+# Printed between the key times and the early minyan, as a single bar-led row.
+ES_MINCHA = "Erev Shabbos Mincha"
+NOTICE_FILL = "FFFF00"                      # the sheets' yellow notice box
+NOTICE_BORDER_HEX = "22AA44"
 
 _SECTION_PRIORITY = {
     _SEC_NONE: 0,
     _SEC_FAST: 1,
     WEEKDAY: 2,
     KEY_TIMES: 3,
+    ES_MINCHA: 3.5,
     EARLY_ES: 4,
     # Erev Shabbos candle-lighting section (title varies) is anything not
     # otherwise matched between EARLY_ES and SHABBOS_DAY -- handled below.
@@ -251,6 +257,49 @@ def _fast_box(container, text, width, *, size=BODY_SIZE):
     _para(container, "", space_after=Pt(2))
 
 
+def _notice_box(container, text, width, *, size=BODY_SIZE):
+    """The yellow boxed notice under the week's zmanim (kind == "notice")."""
+    table = container.add_table(rows=1, cols=1)
+    cell = table.rows[0].cells[0]
+    _set_cell_background(cell, NOTICE_FILL)
+    _set_cell_borders(cell, **{
+        s: {"val": "single", "sz": 12, "color": NOTICE_BORDER_HEX}
+        for s in ("top", "bottom", "left", "right")})
+    _set_cell_margins(cell, 80)
+    _set_col_widths(table, [width])
+    p = cell.paragraphs[0]
+    p.paragraph_format.space_after = Pt(0)
+    r = p.add_run(text)
+    r.font.name = FONT_NAME
+    r.font.size = size
+    r.font.bold = True
+    _para(container, "", space_after=Pt(2))
+
+
+def _bar_line(container, bar_text, rest, value, width, *, size=BODY_SIZE):
+    """"[BAR] rest ……… value" on one line — a section that is a single row."""
+    p = container.add_paragraph()
+    p.paragraph_format.space_before = Pt(4)
+    p.paragraph_format.space_after = Pt(2)
+    p.paragraph_format.tab_stops.add_tab_stop(
+        width, WD_TAB_ALIGNMENT.RIGHT, WD_TAB_LEADER.DOTS)
+    r = p.add_run(bar_text)
+    r.font.name = FONT_NAME
+    r.font.size = size
+    r.font.bold = True
+    r.font.color.rgb = WHITE
+    _shade_run(r, BAR_FILL_BLUE)
+    r2 = p.add_run(f"  {rest} " if rest else " ")
+    r2.font.name = FONT_NAME
+    r2.font.size = size
+    r2.font.bold = True
+    r2.font.italic = True
+    r3 = p.add_run(f"\t {value}")
+    r3.font.name = FONT_NAME
+    r3.font.size = size
+    r3.font.bold = True
+
+
 # --- entry (LINE) merge/formatting logic ------------------------------------
 
 def _qualified(qualifier, time_s):
@@ -283,6 +332,64 @@ def _join_dayspec_group(entries):
         else:
             parts[-1] = f"{parts[-1]} & {piece}"
     return "".join(parts)
+
+
+def bar_line_parts(entries):
+    """A one-line section, for printing as "[SECTION BAR] rest ……… time".
+
+    Returns ``(rest, value)`` when the section is a single timed line — the
+    Erev Shabbos Chanukah Mincha is "Mincha (This is the only Mincha)" under
+    the bar "Erev Shabbos Mincha", and repeating "Mincha" beside the bar that
+    already says it is noise, so a label that opens with the bar's last word
+    drops it. ``None`` when the section is anything else (an added line, a
+    removed one), and the caller falls back to a bar with rows beneath."""
+    if len(entries) != 1 or entries[0].get("kind") == "freetext" or not entries[0].get("time"):
+        return None
+    e = entries[0]
+    rest = e["label"]
+    lead = (e.get("section") or "").split(" ")[-1]
+    if lead and rest.startswith(lead):
+        rest = rest[len(lead):].strip()
+    if e.get("day_spec"):
+        rest = f"{rest} {e['day_spec']}".strip()
+    return rest, _qualified(e.get("qualifier"), e["time"])
+
+
+def regroup_by_day(groups):
+    """Re-cut a same-label run's day_spec groups so that no day is named twice.
+
+    The late Shacharis covers only some of the days the regular pair does —
+    one Friday of school holidays, say — and printed as the entries stand that
+    reads "Mon.–Fri. 6:15am & 7:30am; Fri. 9:15am": Friday in two places, and
+    its three minyanim never listed together. Day-major instead, days with the
+    same times sharing a group: "Mon.–Thurs. 6:15am & 7:30am; Fri. 6:15am,
+    7:30am & 9:15am", which is how the shul sets it.
+
+    Only when groups actually overlap, and only for plain timed lines whose
+    day_specs this module's own grammar can read — otherwise the groups come
+    back untouched. Presentation only: the entries are not changed, so each
+    time is still edited by its own rule_id.
+
+    ``groups`` is ``[(day_spec, [entry, …])]``; so is the return value.
+    """
+    from .assemble import _SUN_FIRST_ABBR, collapse_day_names, expand_day_spec
+    if len(groups) < 2:
+        return groups
+    covered = [expand_day_spec(ds) for ds, _ in groups]
+    if any(not c for c in covered) or any(e.get("qualifier") for _, es in groups for e in es):
+        return groups
+    flat = [d for c in covered for d in c]
+    if len(flat) == len(set(flat)):
+        return groups                       # no day in two groups: nothing to do
+    per_day: dict[str, list[dict]] = {}
+    for days, (_, es) in zip(covered, groups):
+        for day in days:
+            per_day.setdefault(day, []).extend(es)
+    progs: dict[tuple, tuple[list[str], list[dict]]] = {}
+    for day in sorted(per_day, key=_SUN_FIRST_ABBR.index):
+        es = sorted(per_day[day], key=lambda e: e["time"])
+        progs.setdefault(tuple(id(e) for e in es), ([], es))[0].append(day)
+    return [(collapse_day_names(days), es) for days, es in progs.values()]
 
 
 # --- Selichos-season day-major pivot ---------------------------------------
@@ -376,6 +483,7 @@ def _render_label_run(container, run, width, *, dayspec_before_leader, size=BODY
             groups[-1][1].append(e)
         else:
             groups.append((e["day_spec"], [e]))
+    groups = regroup_by_day(groups)
 
     if len(groups) == 1:
         day_spec, group_entries = groups[0]
@@ -419,7 +527,8 @@ def _render_entry_group(container, entries, width, *, dayspec_before_leader=Fals
         # A no-time freetext line (a Kiddush notice, Hatoras Nedarim) renders
         # in place as a plain bold paragraph — it has no time to merge or dot.
         if merged[i].get("kind") == "freetext":
-            _para(container, merged[i]["label"], bold=True, size=size)
+            _para(container, ("\u2022 " if bullet else "") + merged[i]["label"],
+                  bold=True, size=size)
             i += 1
             continue
         j = i
@@ -507,8 +616,16 @@ def render_week_into(container, block: dict, width, *, size=BODY_SIZE,
 
     zmanim_table, fast_runs, named, named_order = _partition_week_entries(block["entries"])
 
+    notices = [e for e in zmanim_table if e.get("kind") == "notice"]
     for e in zmanim_table:
+        if e.get("kind") == "notice":
+            continue
+        if e.get("kind") == "freetext":
+            _para(container, e["label"], bold=True, size=size)
+            continue
         _render_label_run(container, [e], width, dayspec_before_leader=True, size=size)
+    for e in notices:
+        _notice_box(container, e["label"], width, size=size)
 
     for run in fast_runs:
         _fast_box(container, _fast_box_text(run), width, size=size)
@@ -551,6 +668,9 @@ def render_week_into(container, block: dict, width, *, size=BODY_SIZE,
         if section == KEY_TIMES:
             _para(container, section, bold=True, space_after=Pt(2), size=size)
             _render_entry_group(container, section_entries, width, size=size)
+        elif section == ES_MINCHA and bar_line_parts(section_entries):
+            rest, value = bar_line_parts(section_entries)
+            _bar_line(container, section, rest, value, width, size=size)
         elif section == SHABBOS_DAY:
             _bar(container, section, width, size=size)
             _render_shabbos_day(container, section_entries, width, block.get("molad"), size=size)

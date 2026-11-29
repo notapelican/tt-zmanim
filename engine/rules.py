@@ -471,22 +471,23 @@ _SUMMER_HOLIDAY_RULES = (
                  day_spec="Sun.–Thurs."),
 )
 
-# The 9:15am Shacharis ran on Sundays and public holidays only; from the week
-# of 5 October 2026 it runs every weekday as well. Gated on the date rather
-# than added to _BASE_RULES so that sheets for earlier weeks still reproduce
-# what the shul actually printed.
-WEEKDAY_915_FROM = "2026-10-05"
+# The late (9:15am) weekday Shacharis is NOT a profile. It runs on Sundays and
+# public holidays (the Sunday set above) and, Mon.-Fri., on school holidays and
+# Chol HaMoed — a per-DAY condition, where a profile switches a whole week on
+# or off. The assembler adds the line for exactly the days it applies to (see
+# assemble._late_shacharis_days); school holidays come from the operator, per
+# week, because term dates are not computable.
+LATE_SHACHARIS = "09:15"
 
-_WEEKDAY_915_RULES = (
-    ScheduleRule("shacharis_wk_3", WEEKDAY, "Shacharis", FixedTime("09:15"),
-                 day_spec="Mon.–Fri.", after="shacharis_wk_2"),
-)
+# A short-lived "weekday_915" profile printed that Shacharis on EVERY weekday
+# from 5 October 2026. That week was school holidays; the minyan was never
+# daily. The profile is gone from the defaults, but profile sets are stored by
+# the plugin, and one saved while it existed would go on printing a minyan the
+# shul does not hold — so the id is refused outright rather than trusted.
+RETIRED_PROFILE_IDS = frozenset({"weekday_915"})
 
 DEFAULT_PROFILES = (
     ScheduleProfile("base", "Year-round schedule", Condition("always"), _BASE_RULES),
-    ScheduleProfile("weekday_915", "Weekday 9:15am Shacharis",
-                    Condition("since", since_date=WEEKDAY_915_FROM),
-                    _WEEKDAY_915_RULES),
     ScheduleProfile("early_erev_shabbos", "Early Erev Shabbos minyan season",
                     Condition("zman", zman="plag_hamincha", op=">=", time="17:50"),
                     _EARLY_ES_RULES),
@@ -516,7 +517,8 @@ DEFAULT_NOTES = (
 def active_profiles(ctx: WeekContext,
                     profiles: tuple[ScheduleProfile, ...] = DEFAULT_PROFILES
                     ) -> list[ScheduleProfile]:
-    return [p for p in profiles if p.active(ctx)]
+    return [p for p in profiles
+            if p.id not in RETIRED_PROFILE_IDS and p.active(ctx)]
 
 
 def davening_lines(ctx: WeekContext,

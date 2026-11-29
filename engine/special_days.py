@@ -16,6 +16,7 @@ is editable/removable per sheet through the normal overrides:
   12b V'sein Tal U'Matar start note (4/5 December)
   12e Nittel note (24 December night)
   12i mid-week Rosh Chodesh span note
+  11  Chanukah — its own module, engine/chanukah.py, applied from here
 
 Times are zmanim-anchored per the catalog evidence; wording follows the
 printed sheets. Layout/data only — never re-rounds an existing time.
@@ -155,10 +156,14 @@ def _av9(entries, notes, sunday, shabbos, engine, week_days):
     # Shacharis followed by Kinos. Shul review (rule 2f): ONE minyan going
     # forward (the 5786 sheet's two-minyan 8:00/9:30 pattern is superseded);
     # 9:00am per the one-minyan year (5782).
-    for rid in ("shacharis_wk_1", "shacharis_wk_2"):
+    # shacharis_wk_3 too: 9 Av can fall in the July school holidays, and the
+    # ruling is ONE minyan — the late Shacharis must not survive beside it.
+    for rid in ("shacharis_wk_1", "shacharis_wk_2", "shacharis_wk_3"):
         idx = _find(entries, rid)
         if idx is not None:
             _exclude_days(entries, idx, {d}, week_days)
+            if entries[idx]["day_spec"] is None:
+                del entries[idx]
     idx = _find(entries, "shacharis_wk_2")
     if idx is None:
         idx = _find(entries, "shacharis_sun_2")
@@ -279,14 +284,11 @@ def _tishrei_weekdays(entries, notes, sunday, shabbos, engine, week_days):
 
     - Tzom Gedaliah's Shacharis is its own earlier pair with Selichos
       (5:55am & 7:00am), replacing the day's regular minyanim.
-    - 11–21 Tishrei (post-Yom-Kippur through Hoshana Rabbah) adds the
-      9:15am third weekday Shacharis, printed merged into the regular line
-      ("6:15am, 7:30am & 9:15am").
+    - (The 11–21 Tishrei 9:15am Shacharis is the assembler's late Shacharis
+      now — one line for Tishrei, Chol HaMoed and school holidays alike; see
+      assemble._late_shacharis_days.)
     - Shabbos Shuva's Shacharis line carries the derasha.
     """
-    hy = to_hebrew(shabbos).year
-    tishrei = month_number(hy, "Tishrei")
-
     # Tzom Gedaliah: Shacharis with Selichos.
     for f in _fasts_in(sunday, shabbos):
         if f["name"] != "Tzom Gedaliah" or f["date"].weekday() == 5:
@@ -304,24 +306,6 @@ def _tishrei_weekdays(entries, notes, sunday, shabbos, engine, week_days):
                       date_iso=d.isoformat(), rule_id="sd_tg_shacharis_1"),
                 _line("Shacharis with Selichos", "07:00", day_spec=wd,
                       date_iso=d.isoformat(), rule_id="sd_tg_shacharis_2"),
-            ])
-
-    # 11-21 Tishrei: the 9:15am third Shacharis. Same day_spec as the regular
-    # weekday pair wherever they coincide, so the renderer merges it into one
-    # printed line. Dropped once the 9:15am runs every weekday year-round
-    # (rules.WEEKDAY_915_FROM): the base line already covers these days, and
-    # printing both would give the sheet two 9:15am Shacharises.
-    from engine.assemble import _is_yom_tov, format_day_spec
-    third = [d for d in week_days           # Mon..Fri (Sun uses its own set)
-             if d.weekday() != 6
-             and not _is_yom_tov(d)
-             and (lambda h: h.month == tishrei and 11 <= h.day <= 21)(to_hebrew(d))]
-    if third and _find(entries, "shacharis_wk_3") is None:
-        idx = _find(entries, "shacharis_wk_2")
-        if idx is not None:
-            _insert_after(entries, idx, [
-                _line("Shacharis", "09:15", day_spec=format_day_spec(third),
-                      rule_id="sd_tishrei_shacharis_3"),
             ])
 
     # Shabbos Shuva: the derasha on the Shacharis line.
@@ -367,9 +351,16 @@ def _december_notes(notes, sunday, shabbos, engine):
         start = date(year, 12, 5) if (year + 1) % 4 == 0 and (
             (year + 1) % 100 != 0 or (year + 1) % 400 == 0) else date(year, 12, 4)
         if sunday <= start <= shabbos:
+            # It is said in the weekday Shemoneh Esrei only. When the date
+            # falls on a Friday night there is none until Motzaei Shabbos —
+            # the 5787 sheet prints it on that Maariv line — and "Shabbos
+            # night" is not what anyone calls Motzaei Shabbos either.
+            first_said = start + timedelta(days=1) if start.weekday() == 4 else start
+            when = ("Motzaei Shabbos" if first_said.weekday() == 5
+                    else f"{_WD[first_said.weekday()]} night")
             notes.append(
                 f"Start saying V'sein Tal U'Matar in Shemoneh Esrei from Maariv "
-                f"on {_WD[start.weekday()]} night ({start.day} {start:%b}).")
+                f"on {when} ({first_said.day} {first_said:%b}).")
         nittel = date(year, 12, 24)
         if sunday <= nittel <= shabbos:
             c = engine.chatzos(nittel, "nearest")
@@ -399,4 +390,8 @@ def apply_special_days(entries: list[dict], sunday: date, shabbos: date,
     _tishrei_weekdays(entries, notes, first, shabbos, engine, week_days)
     _rosh_chodesh_span(notes, first, shabbos)
     _december_notes(notes, first, shabbos, engine)
+    # Last: it splits the weekday Mincha/Maariv lines by day, and reads the
+    # Erev Shabbos lines the groups above leave alone.
+    from engine import chanukah
+    chanukah.apply(entries, first, shabbos, engine, week_days)
     return notes

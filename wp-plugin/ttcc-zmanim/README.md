@@ -15,6 +15,12 @@ computes or re-rounds a time. See the plan record and `../../WARPLAN.md` §4.
   custom minyan to a specific block. Zman-anchored edits that cross the halachic
   bound warn (never block). Multi-page A4 preview with zoom / fit-width; edits
   are scoped per block, so a change on one week never leaks to another.
+- **School holidays (0.10.0)**: tick-boxes under each week's heading, in the
+  dashboard and on the clergy generator, mark which of Mon.–Fri. are school
+  holidays; the engine prints the 9:15am Shacharis on those days. Stored with
+  the sheet's line edits under the reserved id `week:<sunday>|school_holidays`,
+  so a saved week carries its setting to the public pages and to anyone who
+  opens that week in the generator.
 - **Design + style presets**: per-sheet layout (classic / modern), per-type
   fonts, sizes and justification (header / subheader / content), logo + logo
   size (modern). Save a design as a named **preset**, apply it to any sheet, and

@@ -409,6 +409,24 @@ def day_labels(d: date) -> list[str]:
     return out
 
 
+def chanukah_day(d: date) -> int | None:
+    """1..8 when civil date `d` is a day of Chanukah (25 Kislev onward), else
+    None. Kislev has 29 or 30 days, so the eighth day is 2 or 3 Teves —
+    counted from 25 Kislev rather than looked up by Hebrew date."""
+    n = (d - from_hebrew(to_hebrew(d).year, "Kislev", 25)).days + 1
+    return n if 1 <= n <= 8 else None
+
+
+def chanukah_night(d: date) -> int | None:
+    """Which candle is lit on the EVENING of civil date `d` (1..8), else None.
+
+    The lighting belongs to the day that follows it: the first candle is lit
+    on the evening of 24 Kislev, and nothing is lit on the evening of the
+    eighth day. Every schedule change on the sheet follows the lighting, not
+    the day, which is why this exists beside `chanukah_day`."""
+    return chanukah_day(d + timedelta(days=1))
+
+
 def omer_day(d: date) -> int | None:
     """Omer count of civil day `d` (16 Nisan = 1 ... 5 Sivan = 49)."""
     hy = to_hebrew(d).year

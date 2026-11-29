@@ -18,7 +18,8 @@ from __future__ import annotations
 import html as _html
 from datetime import date as _date
 
-from .render_docx import (EARLY_ES, KEY_TIMES, SHABBOS_DAY,
+from .render_docx import (EARLY_ES, ES_MINCHA, KEY_TIMES, SHABBOS_DAY,
+                          bar_line_parts, regroup_by_day,
                           SELICHOS_SUBHEAD, _SHABBOS_DAY_RULE_PRIORITY,
                           _SHABBOS_SHACHARIS_RULES, WEEKDAY, _fast_box_text,
                           selichos_pivot,
@@ -37,6 +38,7 @@ def _label_run_parts(run, dayspec_before_leader, bullet):
             groups[-1][1].append(e)
         else:
             groups.append((e["day_spec"], [e]))
+    groups = regroup_by_day(groups)
     if len(groups) == 1:
         day_spec, ge = groups[0]
         value = _join_dayspec_group(ge)
@@ -67,7 +69,11 @@ def _emit_lines(items, ents, *, kind="line", bullet=False, dayspec_before_leader
     for e in ents:
         if e.get("kind") == "freetext":
             flush()
-            items.append(("freeline", e.get("label", "")))
+            items.append(("freeline", e.get("label", ""), bullet))
+        elif e.get("kind") == "notice":
+            # A boxed notice (Chanukah): its own item, never a dotted row.
+            flush()
+            items.append(("noticebox", e.get("label", "")))
         else:
             batch.append(e)
     flush()
@@ -94,7 +100,8 @@ def _group_lines(entries, *, dayspec_before_leader=False, bullet=False):
 
 
 # --- layout: block -> ordered list of typed items ---------------------------
-# item kinds: title, subtitle, zman, fastbox, note, bar, subhead, line, molad
+# item kinds: title, subtitle, zman, fastbox, noticebox, note, bar, barline,
+# subhead, line, freeline, molad
 
 def week_items(block: dict, *, notes_inline: bool) -> list[tuple]:
     items: list[tuple] = [
@@ -103,9 +110,13 @@ def week_items(block: dict, *, notes_inline: bool) -> list[tuple]:
          f"({_fmt_civil_range(_block_start(block), block['civil_end'])})"),
     ]
     zmanim, fast_runs, named, named_order = _partition_week_entries(block["entries"])
-    _emit_lines(items, zmanim, kind="zman", dayspec_before_leader=True)
+    # Notices box up under the zmanim table, beside the fast box, wherever
+    # they sit among the section-less entries.
+    _emit_lines(items, [e for e in zmanim if e.get("kind") != "notice"],
+                kind="zman", dayspec_before_leader=True)
     for run in fast_runs:
         items.append(("fastbox", _fast_box_text(run)))
+    _emit_lines(items, [e for e in zmanim if e.get("kind") == "notice"])
     if notes_inline:
         for n in block.get("notes", []):
             items.append(("note", n))
@@ -138,6 +149,9 @@ def week_items(block: dict, *, notes_inline: bool) -> list[tuple]:
         if section == KEY_TIMES:
             items.append(("subhead", section))
             _emit_lines(items, ents)
+        elif section == ES_MINCHA and bar_line_parts(ents):
+            # One Mincha for both minyanim: the bar and its time on one row.
+            items.append(("barline", section, *bar_line_parts(ents)))
         elif section == SHABBOS_DAY:
             items.append(("bar", section, "blue"))
             _shabbos_day_items(items, ents, block.get("molad"))
@@ -519,7 +533,15 @@ def _item_html(it: tuple) -> str:
     if kind == "fastbox":
         return f'<div class="fastbox">{_esc(it[1])}</div>'
     if kind == "freeline":
-        return f'<div class="freeline">{_esc(it[1])}</div>'
+        cls = "freeline bullet" if len(it) > 2 and it[2] else "freeline"
+        return f'<div class="{cls}">{_esc(it[1])}</div>'
+    if kind == "noticebox":
+        return f'<div class="noticebox">{_esc(it[1])}</div>'
+    if kind == "barline":
+        return (f'<div class="row barline"><span class="lbl">'
+                f'<span class="bar blue">{_esc(it[1])}</span>'
+                f'<span class="rest">{_esc(it[2])}</span></span>'
+                f'<span class="dots"></span><span class="val">{_esc(it[3])}</span></div>')
     if kind == "note":
         return f'<div class="note">{_esc(it[1])}</div>'
     if kind == "molad":
@@ -622,6 +644,16 @@ body { font-family: "Times New Roman", Times, serif; color:#000; margin:0; }
 .note { font-style:italic; margin:1px 0; }
 /* free-text (no-time) line, e.g. a Kiddush notice placed within a section */
 .freeline { margin:1px 0; font-weight:bold; }
+.freeline.bullet { padding-left:0.85em; text-indent:-0.85em; }
+.freeline.bullet::before { content:"\\2022  "; white-space:pre; font-weight:normal; }
+/* boxed notice under the week's zmanim (Chanukah) — the sheets' yellow box */
+.noticebox { border:2px solid #22aa44; background:#ffff00; font-weight:bold;
+             padding:2px 8px; margin:4px 0; }
+/* a section that is one row: its bar, the rest of the label, leader, time */
+.row.barline { margin:5px 0 2px; }
+.row.barline .lbl { flex:0 0 auto; }
+.row.barline .rest { font-weight:bold; font-style:italic; margin-left:0.6em; }
+.row.barline .val { font-weight:bold; }
 .genbox { border:1.5px solid #223; background:#eef2fa; padding:2px 8px 3px; margin:5px 0; }
 .dstbox { border:1.5px solid #b00; background:#fdeef4; color:#900; font-weight:bold;
           font-style:italic; padding:3px 8px; margin:5px 0; }
@@ -655,6 +687,8 @@ body { font-family: "Times New Roman", Times, serif; color:#000; margin:0; }
 .multi .subtitle { margin-bottom:3px; }
 .multi .subhead { margin:2px 0 0; }
 .multi .fastbox { width:96%; padding:3px 6px; margin:4px auto; }
+.multi .noticebox { padding:1px 5px; margin:3px 0; }
+.multi .row.barline { margin:3px 0 1px; }
 """
 
 

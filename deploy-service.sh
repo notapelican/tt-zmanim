@@ -55,7 +55,8 @@ if [[ "$SKIP_TESTS" -eq 0 ]]; then
   python3 engine/validate_rules.py >/dev/null
   python3 -m engine.validate_dayview >/dev/null
   python3 -m engine.validate_davening >/dev/null
-  echo "    all five pass"
+  python3 -m engine.validate_chanukah >/dev/null
+  echo "    all six pass"
 fi
 
 # Trap 2: clear base-image tracking, but only if this gcloud knows the flag.

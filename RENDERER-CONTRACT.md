@@ -45,7 +45,9 @@ weeks in a two-column layout; day blocks render as boxed day-by-day schedules
 | `civil_start`/`civil_end` | ISO date | Sunday / Shabbos of the week. `civil_start` is always the Sunday even when the sheet starts later — it is the block's identity (the `week:<ISO>` override key) and the day a `day_spec`'s Sun-first index counts from |
 | `first_day` | ISO date | The first day the block actually prints. Equal to `civil_start` for a whole week; later when the sheet starts mid-week (a sheet may begin on any weekday and runs to that week's Shabbos). **Print the date range from this, not `civil_start`**; read it with a default, since sheets archived before this field existed lack it |
 | `friday`/`shabbos` | ISO date | convenience anchors |
-| `active_profiles` | string[] | Which schedule profiles produced lines (`base`, `weekday_915`, `early_erev_shabbos`, `halacha_shiur_season`, `summer_holidays`). Informational — do not branch layout on it; the presence/absence of sections in `entries` is authoritative |
+| `active_profiles` | string[] | Which schedule profiles produced lines (`base`, `early_erev_shabbos`, `halacha_shiur_season`, `summer_holidays`). Informational — do not branch layout on it; the presence/absence of sections in `entries` is authoritative |
+| `school_holidays` | string[] | The Mon.–Fri. days of this week the operator marked as school holidays, as printed abbreviations (`["Fri."]`), else `[]`. Those days get the 9:15am Shacharis (`shacharis_wk_3`). Informational for renderers — the line is already in `entries`; editors read it to show the current setting. Set through the reserved override `week:<sunday>|school_holidays` = `{"days": [...]}` (see Manual overrides) |
+| `chanukah_nights` | object | `{ISO date: 1..8}` for each evening of the block on which Chanukah candles are lit; `{}` outside Chanukah. Informational — every Chanukah line is already in `entries` |
 | `entries` | LINE[] | every printed line, see LINE below |
 | `molad` | string \| null | Fully formatted molad + Rosh Chodesh announcement (only on Shabbos Mevorchim weeks). Render as its own emphasized paragraph in the Shabbos-day area |
 | `notes` | string[] | Luach-triggered notes (kiddush-window text with DST/standard-time variant, DST-changeover warning, public-holiday notices). Render at the block foot; each is independently deletable in the dashboard |
@@ -64,7 +66,9 @@ weeks in a two-column layout; day blocks render as boxed day-by-day schedules
                                      // printed section heading; null = the
                                      // week-top zmanim table (no heading)
   "label": "Kabbolas Shabbos followed by Maariv",
-  "kind": "minyan",                  // "zman" | "minyan" | "fast"
+  "kind": "minyan",                  // "zman" | "minyan" | "fast" |
+                                     // "freetext" (a sentence, no time) |
+                                     // "notice" (boxed, under the zmanim)
   "day_spec": null,                  // day qualifier to print after the label
                                      // ("Sun.–Thurs.", "Mon.–Fri.", "Sun. & Mon.");
                                      // null = the line's date is implied by its
@@ -105,11 +109,42 @@ Rendering conventions carried over from the historical sheets:
 - `kind: "fast"` entries come in start/end pairs sharing a `section` like
   `"Fast of 9 Av"`; render as the boxed fast notice ("Fast of 9 Av: starts
   Wed. at 5:09pm; ends Thurs. at 5:37pm").
+- `kind: "freetext"` entries have `time: ""` and print as a sentence in place
+  (bulleted inside the early-minyan section, like its rows). `kind: "notice"`
+  entries (`section: null`, `time: ""`) print as a boxed notice directly under
+  the zmanim table, beside any fast box — never as a dotted row.
+- A same-label run whose `day_spec` groups overlap — the late Shacharis covers
+  only some of the days the regular pair does — prints day-major, so no day is
+  named twice: `"Mon.–Thurs. 6:15am & 7:30am; Fri. 6:15am, 7:30am & 9:15am"`
+  (`render_docx.regroup_by_day`; presentation only, the entries are untouched).
 - Section print order (matching the sheets): the section-less zmanim table,
-  `Davening times during the week`, `Erev Shabbos early minyan (and essential
-  halachic details)` (when present), `Erev Shabbos key times`,
+  `Davening times during the week`, `Erev Shabbos key times`,
+  `Erev Shabbos Mincha` (Erev Shabbos Chanukah only), `Erev Shabbos early
+  minyan (and essential halachic details)` (when present),
   `Erev Shabbos [regular times:] candle lighting and davening`,
-  `Shabbos Day and Motzaei Shabbos`. `entries` already arrives in this order.
+  `Shabbos Day and Motzaei Shabbos`. Renderers order sections themselves
+  (`render_docx._SECTION_PRIORITY`); do not rely on `entries` order across
+  sections.
+- `Erev Shabbos Mincha` is a one-line section: when it holds a single timed
+  line it prints as its bar and that line's time on ONE row — `[Erev Shabbos
+  Mincha] (This is the only Mincha) …… 6:18pm` — with the label's leading
+  "Mincha" dropped as the bar already says it (`render_docx.bar_line_parts`).
+
+### Chanukah weeks
+
+Nothing to branch on: a Chanukah week is an ordinary WEEK block whose entries
+have already been reworked (`engine/chanukah.py`). What arrives, all with
+`sd_chanukah_*` rule_ids:
+
+| rule_id | kind · section | What it is |
+|---|---|---|
+| `sd_chanukah_notice` | notice · null | "Chanukah starts on Sun. evening. Light at home from 8:04pm, except on Friday (see below)." / "Chanukah continues. …" / "… Tues. evening is the last Chanukah lighting." |
+| `sd_chanukah_mincha` | minyan · weekday | "Mincha and Chanukah candles in shule", `day_spec` = the Sun.–Thurs. nights of lighting. `weekday_mincha` keeps only the other evenings (and is absent when there are none) |
+| `sd_chanukah_maariv` | minyan · weekday | "Maariv" 21:00 on the same nights; `weekday_maariv` likewise narrowed |
+| `sd_chanukah_es_mincha` | minyan · `Erev Shabbos Mincha` | the one Friday Mincha (plag − 10). `es_mincha` and `early_es_mincha` are absent that week |
+| `sd_chanukah_es_early` | freetext · early minyan | replaces the two `early_es_candles_*` lines; `early_es_ks` carries the later Kabbolas Shabbos |
+| `sd_chanukah_es_regular` | freetext · regular Erev Shabbos | precedes `z_candles_fri`, which is **kept** — highlights and screens read candle lighting from it |
+| `sd_chanukah_motzaei` | freetext · Shabbos day | "Chanukah candles on Motzaei Shabbos – light at home after Havdalah" |
 - When the early minyan runs, the regular Erev Shabbos section is titled
   `"Erev Shabbos regular times: candle lighting and davening"`; otherwise
   `"Erev Shabbos candle lighting and davening"`. The data already carries the
@@ -146,6 +181,11 @@ the data — a renderer never needs the overrides dict. For reference:
 `{"<rule_id>": {"time": "19:15"}}` edits, `{"<rule_id>": {"suppress": true}}`
 removes, `{"add:<id>": {<full LINE>}}` inserts (appears with
 `source: "manual"`). Edited lines keep `source: "override"` and their `bound`.
+
+One key is not a line: `{"week:<sunday ISO>|school_holidays": {"days": ["Mon.",
+"Fri."]}}` marks that week's school-holiday days (printed abbreviations or ISO
+dates; Mon.–Fri. only, anything else ignored). The engine adds the 9:15am
+Shacharis on those days and echoes them in the block's `school_holidays`.
 
 ---
 
@@ -243,14 +283,16 @@ day, ±1 from the defaults).
 1. Every entry has all of: `rule_id`, `section`, `label`, `kind`, `day_spec`,
    `date`, `time`, `qualifier`, `source` (verified over two full generated
    years). `bound` and `profile_id` are optional.
-2. `time` is always zero-padded 24h `HH:MM`, already rounded per the halachic
+2. `time` is zero-padded 24h `HH:MM` (`""` on `freetext` / `notice` lines, which
+   have no time), already rounded per the halachic
    rounding policy (candle lighting floor; end-of-Shabbos/YT ceil).
 3. `entries` arrive grouped by section in print order; group boundaries are
    where `section` changes.
 4. Strings may contain `’`/`–` (curly apostrophe, en dash) — use fonts that
    cover them; the house style prints them literally.
 5. A week always has the section-less zmanim table and the Shabbos-day
-   section; the early-minyan section appears only in season; `molad` is
+   section; the early-minyan section appears only in season (and the
+   `Erev Shabbos Mincha` section only on Erev Shabbos Chanukah); `molad` is
    non-null iff `"Mevorchim"` is in `shabbos_labels`.
 6. `Timesheet` (engine/rules.py) is the persistence shape for the dashboard:
    `blocks` (this structure) + `overrides` + `export_history`.

@@ -13,12 +13,14 @@ import re
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from . import chanukah
 from . import luach
 from . import special_days
 from .hebcal import molad_announcement, to_hebrew
 from .rules import (DEFAULT_NOTES, DEFAULT_PROFILES, EREV_SHABBOS,
-                    EREV_SHABBOS_EARLY, SHABBOS_DAY, WEEKDAY, WeekContext,
-                    active_profiles, apply_overrides, davening_lines)
+                    EREV_SHABBOS_EARLY, LATE_SHACHARIS, SHABBOS_DAY, WEEKDAY,
+                    WeekContext, active_profiles, apply_overrides,
+                    davening_lines)
 from .zmanim import ZmanimEngine
 
 # Printed section headings for the rule-section keys (renderer may restyle).
@@ -52,6 +54,62 @@ _YOM_NAMES = ["yom sheini", "yom shlishi", "yom revi'i", "yom chamishi",
 
 def _fmt(dt: datetime) -> str:
     return f"{dt.hour:02d}:{dt.minute:02d}"
+
+
+# Reserved override key carrying the week's school-holiday days. Not a line:
+# no entry has this rule_id, so apply_overrides passes over it. Scoped like any
+# other override — "week:<sunday ISO>|school_holidays" — which is what lets a
+# saved sheet's setting reach the public generator and the display screens by
+# the same road its line edits already travel.
+#     {"week:2026-12-06|school_holidays": {"days": ["Fri."]}}
+SCHOOL_HOLIDAYS_KEY = "school_holidays"
+
+
+def school_holiday_days(setting: Any, sunday: date) -> list[date]:
+    """The Mon.–Fri. dates of the week of `sunday` an operator marked as
+    school holidays. `setting` is the override value ({"days": [...]}); each
+    day is a printed abbreviation ("Mon.", "Tues." …) or an ISO date. Anything
+    else — a Sunday, a Shabbos, a day of another week, junk — is ignored
+    rather than raised on: this arrives from a browser."""
+    raw = setting.get("days") if isinstance(setting, dict) else None
+    if not isinstance(raw, (list, tuple)):
+        return []
+    out: set[date] = set()
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        if item in _SUN_FIRST_ABBR:
+            d = sunday + timedelta(days=_SUN_FIRST_ABBR.index(item))
+        else:
+            try:
+                d = date.fromisoformat(item)
+            except ValueError:
+                continue
+        if d.weekday() < 5 and sunday < d < sunday + timedelta(days=6):
+            out.add(d)
+    return sorted(out)
+
+
+def _is_late_shacharis_season(d: date) -> bool:
+    """Days the late Shacharis runs by the calendar alone: Chol HaMoed (Pesach
+    and Succos), and the whole of 11–21 Tishrei — Yom Kippur to Hoshana
+    Rabbah — which the Tishrei sheets print it across."""
+    if any(l.startswith("Chol HaMoed") for l in luach.day_labels(d)):
+        return True
+    h = to_hebrew(d)
+    return h.month_name == "Tishrei" and 11 <= h.day <= 21
+
+
+def _late_shacharis_days(plain_weekdays: list[date], school: list[date]) -> list[date]:
+    """Which ordinary weekdays (Mon.–Fri., already less Yom Tov and public
+    holidays) get the 9:15am Shacharis as well as 6:15 and 7:30.
+
+    Sundays and public holidays are not here because they are not ordinary
+    weekdays: they daven the Sunday set, which has a 9:15 of its own. What is
+    left is the days people are home on a weekday — Chol HaMoed, the Tishrei
+    stretch, and school holidays, which only the operator knows."""
+    return [d for d in plain_weekdays
+            if d in school or _is_late_shacharis_season(d)]
 
 
 def _is_yom_tov(d: date) -> bool:
@@ -567,6 +625,23 @@ def assemble_week(sunday: date, *, engine: ZmanimEngine | None = None,
     lines = [l for l in lines
              if not (l["section"] == WEEKDAY and l["day_spec"] is None)]
 
+    # The late Shacharis: per day, so it cannot be a profile (see
+    # rules.LATE_SHACHARIS). It sits straight after the regular pair so the
+    # renderer prints one Shacharis line, and takes the pair's own id space
+    # ("shacharis_wk_3") so a time edit or a removal keys on it like the rest.
+    scoped = scope_overrides(overrides, f"week:{sunday.isoformat()}")
+    school = [d for d in school_holiday_days(scoped.get(SCHOOL_HOLIDAYS_KEY), sunday)
+              if d >= first]
+    late = _late_shacharis_days(plain_weekdays, school)
+    if late and not any(l["rule_id"] == "shacharis_wk_3" for l in lines):
+        after = max((i for i, l in enumerate(lines)
+                     if l["section"] == WEEKDAY and l["label"] == "Shacharis"),
+                    default=-1)
+        lines.insert(after + 1, {
+            "rule_id": "shacharis_wk_3", "section": WEEKDAY, "label": "Shacharis",
+            "kind": "minyan", "day_spec": format_day_spec(late), "date": None,
+            "time": LATE_SHACHARIS, "qualifier": None, "source": "rule"})
+
     # Pirkei Avos / Seder Nigunim decoration on the Shabbos Mincha line.
     pa = luach.pirkei_avos(shabbos)
     for l in lines:
@@ -672,8 +747,7 @@ def assemble_week(sunday: date, *, engine: ZmanimEngine | None = None,
         if l["section"] == SECTION_TITLES[EREV_SHABBOS]:
             l["section"] = es_title
 
-    entries = apply_overrides(
-        entries, scope_overrides(overrides, f"week:{sunday.isoformat()}"))
+    entries = apply_overrides(entries, scoped)
 
     parsha = luach.week_parsha(shabbos)
     block = {
@@ -696,6 +770,13 @@ def assemble_week(sunday: date, *, engine: ZmanimEngine | None = None,
         "friday": friday.isoformat(),
         "shabbos": shabbos.isoformat(),
         "active_profiles": [p.id for p in active_profiles(ctx, profiles)],
+        # The days marked as school holidays for this week (printed
+        # abbreviations), so an editor can show the setting it sent back.
+        "school_holidays": [_WD_ABBR[d.weekday()] for d in school],
+        # 1..8 for each evening of this block on which Chanukah candles are
+        # lit, keyed by ISO date; {} outside Chanukah.
+        "chanukah_nights": {d.isoformat(): n for d, n in
+                            chanukah.nights_in(first, shabbos).items()},
         "entries": entries,
         "molad": molad_text(shabbos),
         "notes": week_notes(first, shabbos, engine, notes) + sd_notes,

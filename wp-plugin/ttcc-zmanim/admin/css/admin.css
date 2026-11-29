@@ -54,6 +54,10 @@
 .ttcc-block { border-top:2px solid #2271b1; margin-top:14px; padding-top:6px; }
 .ttcc-block:first-child { border-top:0; margin-top:0; }
 .ttcc-block h3 { margin:2px 0 6px; font-size:14px; }
+.ttcc-school { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin:0 0 8px; padding:5px 8px; background:#f6f7f7; border:1px solid #dcdcde; border-radius:3px; font-size:12px; }
+.ttcc-school-title { font-weight:600; }
+.ttcc-school-day { white-space:nowrap; }
+.ttcc-school .ttcc-hint { flex-basis:100%; margin:0; }
 .ttcc-section-head { font-weight:700; font-size:12px; color:#50575e; margin:10px 0 2px; text-transform:none; }
 
 .ttcc-line { display:grid; grid-template-columns:1fr 88px auto; gap:6px; align-items:center; padding:3px 0; border-bottom:1px dotted #eee; }
