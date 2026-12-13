@@ -230,9 +230,12 @@ def _erev_shabbos(entries: list, friday: date, engine: ZmanimEngine) -> None:
     # --- regular minyan: light Chanukah first, then Shabbos candles at the
     # usual time (which keeps its own line: the banner, the Shabbos screen and
     # the WhatsApp text all read candle lighting from it). No second Mincha.
+    # The sentence states the time itself, as every sheet does ("...which is
+    # at 7:36pm", 5783-5787), so it reads whole without the row beneath it.
     entries.insert(ci, _line(
         f"Chanukah candle lighting at home: not before {plag_s}, but before "
-        f"{'regular ' if early else ''}Shabbos candle lighting.", "",
+        f"{'regular ' if early else ''}Shabbos candle lighting which is at "
+        f"{_ampm(entries[ci]['time'][:5])}.", "",
         section=entries[ci]["section"], kind="freetext", date_iso=iso,
         rule_id="sd_chanukah_es_regular"))
     done = early_lighting_done(entries[ci + 1]["time"])

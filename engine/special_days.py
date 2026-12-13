@@ -122,6 +122,9 @@ def _exclude_days(entries: list, idx: int, excl: set[date],
     e["day_spec"] = format_day_spec([x for x in days if x not in excl])
 
 
+EREV_AV9_MINCHA = "15:45"
+
+
 # --- rule groups ------------------------------------------------------------
 
 def _minor_fast_mincha(entries, notes, sunday, shabbos, engine, week_days):
@@ -169,32 +172,42 @@ def _av9(entries, notes, sunday, shabbos, engine, week_days):
     # 9:00am per the one-minyan year (5782).
     # shacharis_wk_3 too: 9 Av can fall in the July school holidays, and the
     # ruling is ONE minyan — the late Shacharis must not survive beside it.
-    for rid in ("shacharis_wk_1", "shacharis_wk_2", "shacharis_wk_3"):
+    # The Sunday pair too: when 9 Av is observed on a Sunday (5782, 5785) the
+    # ordinary 8:00 / 9:15 Sunday Shacharis printed beside the 9:00 Kinos
+    # minyan — three minyanim where the ruling is one (5782 sheet: a single
+    # "Shacharis, then Kinos ... 9:00am").
+    kinos = _line("Shacharis", "09:00 followed by Kinos", day_spec=wd,
+                  date_iso=d.isoformat(), rule_id="sd_av9_shacharis")
+    sun_at = None  # where the Sunday pair stood, if the fast took its only day
+    for rid in ("shacharis_sun_1", "shacharis_sun_2",
+                "shacharis_wk_1", "shacharis_wk_2", "shacharis_wk_3"):
         idx = _find(entries, rid)
         if idx is not None:
             _exclude_days(entries, idx, {d}, week_days)
             if entries[idx]["day_spec"] is None:
                 del entries[idx]
-    idx = _find(entries, "shacharis_wk_2")
-    if idx is None:
-        idx = _find(entries, "shacharis_sun_2")
-    if idx is not None:
-        _insert_after(entries, idx, [
-            _line("Shacharis", "09:00 followed by Kinos", day_spec=wd,
-                  date_iso=d.isoformat(), rule_id="sd_av9_shacharis"),
-        ])
+                if rid.startswith("shacharis_sun") and sun_at is None:
+                    sun_at = idx
+    if sun_at is not None:
+        entries.insert(sun_at, kinos)      # Sunday prints first, as it did
+    else:
+        idx = _find(entries, "shacharis_wk_2")
+        if idx is None:
+            idx = _find(entries, "shacharis_sun_2")
+        if idx is not None:
+            _insert_after(entries, idx, [kinos])
 
     # Mincha: erev-fast early Mincha (weekday erev only, ahead of the seudah
-    # hamafsekes), then on the fast a Mincha Gedola minyan + late-afternoon
-    # Mincha (shkia - 30, evidence 5786 4:40pm).
+    # hamafsekes) — a fixed 3:45pm in every weekday year (5780, 5784, 5786,
+    # across a 14-minute spread of shkia) — then on the fast a Mincha Gedola
+    # minyan + late-afternoon Mincha (shkia - 30, evidence 5786 4:40pm).
     idx = _find(entries, "weekday_mincha")
     if idx is not None:
         new = []
         excl = {d}
         if erev.weekday() != 5 and sunday <= erev:
             excl.add(erev)
-            t_erev = _floor5(engine.shkia(erev, "nearest") - timedelta(minutes=80))
-            new.append(_line("Mincha", _fmt(t_erev), day_spec=_WD[erev.weekday()],
+            new.append(_line("Mincha", EREV_AV9_MINCHA, day_spec=_WD[erev.weekday()],
                              date_iso=erev.isoformat(), rule_id="sd_erev_av9_mincha"))
         _exclude_days(entries, idx, excl, week_days)
         noon = engine.chatzos(d, "nearest") - timedelta(hours=12)
@@ -360,7 +373,7 @@ def _tishrei_weekdays(entries, notes, sunday, shabbos, engine, week_days):
 
 
 def _rosh_chodesh_span(notes, sunday, shabbos):
-    """Rule 12i: 'Rosh Chodesh: from X night to Y afternoon.'.
+    """Rule 12i: 'Rosh Chodesh: from X night to Y evening.'.
 
     The wording always describes the FULL Rosh Chodesh span (which can begin
     the previous week, e.g. a 30th falling on Shabbos), and the note prints on
@@ -379,14 +392,21 @@ def _rosh_chodesh_span(notes, sunday, shabbos):
     prev = day1 - timedelta(days=1)
     first = prev if to_hebrew(prev).day == 30 else day1
     eve = first - timedelta(days=1)
+    # Rosh Chodesh runs to nightfall, so it ends in the "evening" (every
+    # sheet but two says so), and the night after Shabbos is "Motzaei
+    # Shabbos", never "Shabbos night".
     start = ("Shabbos" if first.weekday() == 5
+             else "Motzaei Shabbos" if eve.weekday() == 5
              else f"{_WD[eve.weekday()]} night")
     end = ("the end of Shabbos" if day1.weekday() == 5
-           else f"{_WD[day1.weekday()]} afternoon")
+           else f"{_WD[day1.weekday()]} evening")
     notes.append(f"Rosh Chodesh: from {start} to {end}.")
 
 
-def _december_notes(notes, sunday, shabbos, engine):
+TAL_UMATAR_MOTZAEI = "Motzaei Shabbos, Maariv Change to “v’sein tal u’matar”"
+
+
+def _december_notes(entries, notes, sunday, shabbos, engine):
     """Rules 12b (V'sein Tal U'Matar) + 12e (Nittel)."""
     for year in {sunday.year, shabbos.year}:
         # Tal U'Matar: Maariv of 4 December (5 December before a civil leap year).
@@ -398,16 +418,24 @@ def _december_notes(notes, sunday, shabbos, engine):
             # the 5787 sheet prints it on that Maariv line — and "Shabbos
             # night" is not what anyone calls Motzaei Shabbos either.
             first_said = start + timedelta(days=1) if start.weekday() == 4 else start
-            when = ("Motzaei Shabbos" if first_said.weekday() == 5
-                    else f"{_WD[first_said.weekday()]} night")
-            notes.append(
-                f"Start saying V'sein Tal U'Matar in Shemoneh Esrei from Maariv "
-                f"on {when} ({first_said.day} {first_said:%b}).")
+            # On Motzaei Shabbos the sheets say it on that Maariv's own
+            # line (5781, 5782, 5787) rather than in a note at the top.
+            midx = _find(entries, "motzaei_maariv")
+            if first_said == shabbos and midx is not None:
+                entries[midx]["label"] = TAL_UMATAR_MOTZAEI
+            else:
+                when = ("Motzaei Shabbos" if first_said.weekday() == 5
+                        else f"{_WD[first_said.weekday()]} night")
+                notes.append(
+                    f"Start saying V'sein Tal U'Matar in Shemoneh Esrei from Maariv "
+                    f"on {when} ({first_said.day} {first_said:%b}).")
         nittel = date(year, 12, 24)
         if sunday <= nittel <= shabbos:
             c = engine.chatzos(nittel, "nearest")
+            night = ("Motzaei Shabbos" if nittel.weekday() == 5
+                     else f"{_WD[nittel.weekday()]} night")
             notes.append(
-                f"Nittel ({_WD[nittel.weekday()]} night): the custom is not to "
+                f"Nittel ({night}): the custom is not to "
                 f"study Torah from shkia until chatzos ({_ampm(c)}).")
 
 
@@ -431,7 +459,7 @@ def apply_special_days(entries: list[dict], sunday: date, shabbos: date,
     _selichos_season(entries, notes, first, shabbos, engine, week_days)
     _tishrei_weekdays(entries, notes, first, shabbos, engine, week_days)
     _rosh_chodesh_span(notes, first, shabbos)
-    _december_notes(notes, first, shabbos, engine)
+    _december_notes(entries, notes, first, shabbos, engine)
     # Last: it splits the weekday Mincha/Maariv lines by day, and reads the
     # Erev Shabbos lines the groups above leave alone.
     from engine import chanukah

@@ -360,7 +360,7 @@ def check_profiles_and_overrides(sc: Score):
            and "sd_chanukah_es_early" not in b, "base-only profiles: Friday shape")
     sc.eq(g, b["sd_chanukah_es_regular"]["label"],
           "Chanukah candle lighting at home: not before 6:33pm, but before "
-          "Shabbos candle lighting.", "base-only regular sentence")
+          "Shabbos candle lighting which is at 7:41pm.", "base-only regular sentence")
 
     key = f"week:{sunday.isoformat()}|"
     b = by_id(week(sunday, overrides={
@@ -450,12 +450,22 @@ def check_late_shacharis(sc: Score):
 
 def check_tal_umatar(sc: Score):
     g = "tal_umatar"
-    for sunday, want in ((date(2026, 11, 29), "Motzaei Shabbos (5 Dec)"),   # 4 Dec is a Friday
-                         (date(2021, 11, 28), "Motzaei Shabbos (4 Dec)"),   # 4 Dec is Shabbos
+    # A weeknight start is a note; a Motzaei Shabbos start goes on that
+    # Maariv's own line, as the 5781/5782/5787 sheets print it, with no note.
+    for sunday, want in ((date(2026, 11, 29), None),                        # 4 Dec is a Friday
+                         (date(2021, 11, 28), None),                        # 4 Dec is Shabbos
                          (date(2025, 11, 30), "Thurs. night (4 Dec)"),
                          (date(2027, 12, 5), "Sun. night (5 Dec)")):        # before a leap year
-        note = next((n for n in week(sunday)["notes"] if "Tal U'Matar" in n), "")
-        sc.add(g, note.endswith(f"from Maariv on {want}."), f"{sunday}: {note!r}")
+        blk = week(sunday)
+        note = next((n for n in blk["notes"] if "Tal U'Matar" in n), "")
+        label = by_id(blk)["motzaei_maariv"]["label"]
+        if want is None:
+            sc.add(g, note == "" and label ==
+                   "Motzaei Shabbos, Maariv Change to “v’sein tal u’matar”",
+                   f"{sunday}: {note!r} / {label!r}")
+        else:
+            sc.add(g, note.endswith(f"from Maariv on {want}.")
+                   and label == "Motzaei Shabbos, Maariv", f"{sunday}: {note!r} / {label!r}")
 
 
 def check_rendering(sc: Score):
