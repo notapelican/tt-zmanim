@@ -96,8 +96,16 @@ See `WARPLAN.md` for the full plan and phase gates.
   - `validate.py` / `validate_luach.py` / `validate_rules.py` /
     `validate_dayview.py` / `validate_davening.py` — golden regressions
     against all 27 fixtures (Phase 1 zmanim: 782/895 exact with every residual
-    triaged; Phase 2 luach: 352/352; Phase 3 schedule lines: 778/861 with every
-    residual triaged, incl. seasonal-profile switching 59/62).
+    triaged; Phase 2 luach: 352/352; Phase 3 schedule lines: 796/861 with every
+    residual triaged, incl. seasonal-profile switching 62/62).
+  - `validate_corpus_review.py` — the email-corpus review's fixes
+    (`phase0/mining/email-corpus-review/`), each pinned to the sheet dates it
+    was found on: Friday Yom Tov and Motzaei-Shabbos Yom Tov candle lighting,
+    Erev Yom Kippur on Friday, the early-minyan season (Friday candle lighting
+    ≥ 6:45pm, from Shabbos Noach, not on 10 Teves), Shabbos Mincha (Friday's
+    candle-lighting time to the nearest 5 minutes), Selichos a week early when
+    Rosh Hashana is Monday/Tuesday, Pirkei Avos skipping an 8/9 Av Shabbos,
+    NSW substitute public holidays.
   - `render_html.py` — **primary renderer.** Turns `assemble.generate()`
     block data into self-contained HTML/CSS matching the house style (בס״ד
     header, blue/purple section bars, dotted leaders, boxed fast notices),
