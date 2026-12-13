@@ -116,6 +116,10 @@ def _is_yom_tov(d: date) -> bool:
     return any(l in _YOM_TOV for l in luach.day_labels(d))
 
 
+def _is_erev_yom_kippur(d: date) -> bool:
+    return "Yom Kippur" in luach.day_labels(d + timedelta(days=1))
+
+
 def _yom_tov_name(d: date) -> str | None:
     return next((_YOM_TOV[l] for l in luach.day_labels(d) if l in _YOM_TOV), None)
 
@@ -442,7 +446,10 @@ def week_notes(sunday: date, shabbos: date, engine: ZmanimEngine,
     hols = luach.nsw_public_holidays(sunday.year) | luach.nsw_public_holidays(shabbos.year)
     for i in range((shabbos - sunday).days + 1):
         d = sunday + timedelta(days=i)
-        if d in hols and d.weekday() < 5:  # Mon-Fri public holiday
+        # A public holiday that is itself Yom Tov (Good Friday as 2nd day
+        # Pesach) davens the Yom Tov schedule off its own day block: a note
+        # sending people to the Sunday Shacharis would contradict it.
+        if d in hols and d.weekday() < 5 and not _is_yom_tov(d):  # Mon-Fri public holiday
             # Deliberately unnamed (just "a public holiday") per shul preference.
             out.append(f"{_WD_ABBR[d.weekday()]} {d.day} {d:%b} is a public holiday: "
                        "Shacharis follows the Sunday schedule.")
@@ -505,7 +512,12 @@ def build_week_context(sunday: date, engine: ZmanimEngine | None = None,
     weekdays = tuple(d for d in zman_weekdays if not _is_yom_tov(d))
     return WeekContext(
         sunday=sunday,
-        friday=None if (_is_yom_tov(friday) or friday < first) else friday,
+        # Erev Yom Kippur on a Friday is not an Erev Shabbos as far as the
+        # davening goes — early Mincha and lekach, the fast beginning at
+        # candle lighting, Kol Nidrei — and has its own day block for all of
+        # it (see generate()), so the week prints no Erev Shabbos section.
+        friday=None if (_is_yom_tov(friday) or friday < first
+                        or _is_erev_yom_kippur(friday)) else friday,
         shabbos=shabbos,
         weekdays=weekdays,
         zman_weekdays=zman_weekdays,
@@ -720,7 +732,13 @@ def assemble_week(sunday: date, *, engine: ZmanimEngine | None = None,
         entries.append(_zman_line("Morning Shema", _fmt(engine.sof_zman_shema(shabbos, "floor")),
                                   SECTION_TITLES[SHABBOS_DAY], date_iso=shabbos.isoformat(),
                                   qualifier="finish by", rule_id="z_shema_shab"))
-        entries.extend(l for l in lines if l["section"] == SHABBOS_DAY)
+        # Yom Tov beginning on Motzaei Shabbos (Erev Pesach / Erev Shavuos on
+        # Shabbos): that night's Maariv is the Yom Tov Maariv, and Shabbos's
+        # own erev-Yom-Tov day block carries it ("Motzaei Shabbos, Maariv
+        # (Yom Tov)") — printing the ordinary line as well says it twice.
+        motzaei_is_yt = _is_yom_tov(shabbos + timedelta(days=1))
+        entries.extend(l for l in lines if l["section"] == SHABBOS_DAY
+                       and not (motzaei_is_yt and l["rule_id"] == "motzaei_maariv"))
 
     # --- fasts in the week ---
     entries.extend(_fast_entries(first, shabbos, engine))
@@ -840,7 +858,7 @@ def assemble_day(d: date, *, engine: ZmanimEngine | None = None,
     succos1 = "Succos day 1" in labels
     shemini = "Shemini Atzeres" in labels
     simchas_torah = "Simchas Torah" in labels
-    from .special_days import _ampm, _floor5, _round5
+    from .special_days import _ampm, _ceil5, _floor5, _round5
 
     def mincha_gedola():
         """Chatzos + half a sha'ah zmanis (netz->shkia), nearest minute — the
@@ -918,7 +936,21 @@ def assemble_day(d: date, *, engine: ZmanimEngine | None = None,
             add("Nigunim of the Rebbeim",
                 engine.shkia(d, "nearest") - timedelta(minutes=10),
                 kind="minyan", rule_id="yt_nigunim")
-        if next_yt:
+        if next_yt and next_shabbos:
+            # Friday Yom Tov running into a Shabbos that is also Yom Tov
+            # (Shevi'i -> Acharon shel Pesach, Shavuos day 1 -> day 2). This
+            # is a Friday night like any other as far as candles go: they are
+            # lit at the ordinary Shabbos time, BEFORE shkia — the "not
+            # before tzeis" of a weekday second night would have them lit on
+            # Shabbos. Sheets: Fri 22 May 2026 "Candle lighting (Shabbos &
+            # Yom Tov) 4:40pm", "Maariv (Shabbos & Yom Tov) 5:30pm"; Fri 22
+            # Apr 2022 5:06pm and 5:50pm. Maariv is that Friday's tzeis
+            # rounded up to the next 5 minutes in both.
+            add("Candle lighting (Shabbos & Yom Tov)", engine.candle_lighting(d),
+                rule_id="yt_candles_shabbos")
+            add("Maariv (Shabbos & Yom Tov)", _ceil5(engine.tzeis(d, "ceil")),
+                kind="minyan", rule_id="yt_maariv_shabbos")
+        elif next_yt:
             add("Candle lighting for Simchas Torah" if shemini else "Candle lighting",
                 engine.tzeis_shabbos(d, "nearest"),
                 qualifier="not before", rule_id="yt_candles_2nd")
@@ -950,7 +982,8 @@ def assemble_day(d: date, *, engine: ZmanimEngine | None = None,
             add("Early Mincha followed by lekach",
                 datetime(d.year, d.month, d.day, 15, 15), kind="minyan",
                 rule_id="erev_yk_mincha")
-            add("Candle lighting (Yom HaKippurim); Fast begins",
+            add("Candle lighting (Shabbos & Yom HaKippurim); Fast begins"
+                if next_shabbos else "Candle lighting (Yom HaKippurim); Fast begins",
                 engine.candle_lighting(d), rule_id="erev_yt_candles")
             add("Shkia – Fast begins for men (tallis already on, with a brocha)",
                 engine.shkia(d, "nearest"), rule_id="erev_yt_shkia")
@@ -960,6 +993,19 @@ def assemble_day(d: date, *, engine: ZmanimEngine | None = None,
                 _round5(engine.shkia(d, "nearest") + timedelta(minutes=10)),
                 kind="minyan", rule_id="erev_yk_kol_nidrei")
             free("Maariv after the drosha.", "erev_yk_maariv")
+        elif next_yt and d.weekday() == 5:
+            # Erev Yom Tov on Shabbos (Erev Pesach 5785, Erev Shavuos 5782):
+            # Yom Tov comes in on Motzaei Shabbos. Nothing is lit, and no
+            # Yom Tov Maariv davened, until Shabbos is out — a before-shkia
+            # candle time here would be lighting on Shabbos. Mincha is the
+            # Shabbos Mincha, which the week block already carries. Sheet
+            # (12 Apr 2025): "Motzaei Shabbos, Maariv (Yom Tov) 6:13pm",
+            # "Candle lighting (Yom Tov) not before 6:13pm".
+            out_shabbos = engine.tzeis_shabbos(d, "nearest")
+            add("Motzaei Shabbos, Maariv (Yom Tov)", out_shabbos, kind="minyan",
+                rule_id="erev_yt_maariv")
+            add("Candle lighting (Yom Tov)", out_shabbos, qualifier="not before",
+                rule_id="erev_yt_candles")
         elif next_yt:
             hr = "Hoshana Rabbah" in labels
             if hr:
@@ -1108,8 +1154,15 @@ def generate(start: date, end: date, *, engine: ZmanimEngine | None = None,
             # separate day-block would just repeat it with different,
             # uncoordinated times (a plain "Maariv (Yom Tov)" at tzeis beside
             # the week block's Kabbolas Shabbos, and candle lighting twice).
+            # Erev Yom Kippur is the exception: nothing about it is an
+            # ordinary Erev Shabbos (the 5785 sheet: Early Mincha followed by
+            # lekach, "Candle lighting (Shabbos & Yom HaKippurim); Fast
+            # begins", Kol Nidrei), so it keeps its day block and the week
+            # block drops its Erev Shabbos section instead — see
+            # build_week_context.
             if (not _is_yom_tov(d) and d.weekday() == 4
-                    and _is_yom_tov(d + timedelta(days=1))):
+                    and _is_yom_tov(d + timedelta(days=1))
+                    and not _is_erev_yom_kippur(d)):
                 continue
             if _is_yom_tov(d) or (_is_yom_tov(d + timedelta(days=1)) and not _is_yom_tov(d)):
                 day_block = assemble_day(d, engine=engine, overrides=overrides)

@@ -42,6 +42,11 @@ def _floor5(dt: datetime) -> datetime:
     return dt.replace(minute=dt.minute - dt.minute % 5, second=0, microsecond=0)
 
 
+def _ceil5(dt: datetime) -> datetime:
+    dt = dt.replace(second=0, microsecond=0)
+    return dt + timedelta(minutes=-dt.minute % 5)
+
+
 def _round5(dt: datetime) -> datetime:
     """Round to the nearest 5 minutes (the sheets' minyan-time convention)."""
     dt = dt.replace(second=0, microsecond=0)
