@@ -8,7 +8,7 @@ The shul's minyan-time policies as editable data. Every davening line is one of:
   - manual override: typed on a given Timesheet; always wins over the rule.
 
 Rules are grouped into ScheduleProfiles with activation conditions (date range,
-DST state, or a zman condition such as "Friday plag >= 17:50"), so the *set* of
+DST state, or a zman condition such as "Friday candle lighting >= 18:45"), so the *set* of
 minyanim can differ by season, not just the times.
 
 Rule constants below were recovered from the 27-sheet fixture corpus by
@@ -18,10 +18,11 @@ phase3/PHASE3-FINDINGS.md.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
+from . import luach
 from .zmanim import ZmanimEngine
 
 # Section keys (renderer maps these to the printed headings; see RENDERER-CONTRACT.md)
@@ -95,8 +96,13 @@ class ZmanAnchored:
     """time = round_grid( zman(anchor, day) + offset_min )."""
     anchor: str                    # method name on ZmanimEngine: shkia, tzeis,
                                    # tzeis_shabbos, plag_hamincha, candle_lighting...
-    day: str                       # 'friday' | 'shabbos' | 'earliest' | 'latest'
-                                   # (earliest/latest of ctx.zman_weekdays)
+    day: str                       # 'friday' | 'shabbos' | 'shabbos_eve' |
+                                   # 'earliest' | 'latest' (earliest/latest of
+                                   # ctx.zman_weekdays). 'shabbos_eve' reads
+                                   # the zman on the day BEFORE Shabbos but the
+                                   # line still belongs to Shabbos — and, unlike
+                                   # 'friday', it resolves when that Friday is
+                                   # Yom Tov or before the sheet's first day.
     offset_min: int = 0
     rounding: str = "floor"        # rounding applied to the anchor zman itself
     grid: int = 1                  # snap final time onto an n-minute grid
@@ -111,6 +117,16 @@ class ZmanAnchored:
             if ctx.shabbos is None:
                 return None
             days = [ctx.shabbos]
+        elif self.day == "shabbos_eve":
+            if ctx.shabbos is None:
+                return None
+            eve = ctx.shabbos - timedelta(days=1)
+            dt = ctx.zman(self.anchor, eve, self.rounding)
+            # Carried onto Shabbos's own date: the line is a Shabbos line, and
+            # a bound or a screen reading its date must see Shabbos.
+            dt = datetime.combine(ctx.shabbos, dt.time(), tzinfo=dt.tzinfo)
+            dt += timedelta(minutes=self.offset_min)
+            return _grid_round(dt, self.grid, self.grid_rounding), ctx.shabbos
         else:
             days = list(ctx.zman_weekdays or ctx.weekdays)
             if not days:
@@ -212,7 +228,7 @@ class ScheduleRule:
             "kind": self.kind,
             "day_spec": self.day_spec,
             "date": line_date.isoformat() if isinstance(self.timing, ZmanAnchored)
-                    and self.timing.day in ("friday", "shabbos") else None,
+                    and self.timing.day in ("friday", "shabbos", "shabbos_eve") else None,
             "time": _fmt(dt),
             "qualifier": self.qualifier,
             "source": "rule",
@@ -236,7 +252,19 @@ class Condition:
                   gets the new minyan.
       dst:        daylight saving in effect on the week's Friday (or Sunday
                   when there is no Friday)
-      zman:       compare a Friday zman to a clock time, e.g. plag >= 17:50
+      zman:       compare a Friday zman to a clock time, e.g. candle
+                  lighting >= 18:45
+      never:      off. A profile kept in the set for the operator to switch
+                  on (by giving it another condition) rather than deleted.
+      after_shabbos_bereishis:
+                  false from Rosh Hashana through the week of Shabbos
+                  Bereishis: the seasonal minyanim resume for Shabbos Noach,
+                  never earlier, however late candle lighting already is.
+      not_fast_friday:
+                  false when the week's Friday is a fast (10 Teves): the fast
+                  does not end until tzeis, so Shabbos is not brought in early.
+      not_shabbos_chol_hamoed:
+                  false when the week's Shabbos is Shabbos Chol HaMoed.
     """
     type: str
     start_md: str | None = None
@@ -250,6 +278,15 @@ class Condition:
     def active(self, ctx: WeekContext) -> bool:
         if self.type == "always":
             return True
+        if self.type == "never":
+            return False
+        if self.type == "after_shabbos_bereishis":
+            return ctx.shabbos is None or not luach.is_tishrei_through_bereishis(ctx.shabbos)
+        if self.type == "not_fast_friday":
+            return ctx.friday is None or not luach.is_fast_day(ctx.friday)
+        if self.type == "not_shabbos_chol_hamoed":
+            return ctx.shabbos is None or not any(
+                l.startswith("Chol HaMoed") for l in luach.day_labels(ctx.shabbos))
         if self.type == "all_of":
             return all(c.active(ctx) for c in self.children)
         if self.type == "any_of":
@@ -412,10 +449,13 @@ _BASE_RULES = (
     ScheduleRule("shab_shacharis_selichos", SHABBOS_DAY,
                  "Shacharis (Kiddush & farbrengen after Musaf)", FixedTime("10:10"),
                  when="selichos_shabbos"),
-    # Shabbos Mincha: shkia - 18 snapped to the nearest 5-minute mark. The
-    # assembler appends ", Pirkei Avos N" / ", Seder Nigunim" decorations.
+    # Shabbos Mincha: the candle-lighting time printed for the Friday, to the
+    # nearest 5-minute mark (163/173 of the archive's weeks; the earlier
+    # "Shabbos shkia - 18, snapped" differs whenever Friday's and Shabbos's
+    # shkia straddle a rounding boundary). The assembler appends ", Pirkei
+    # Avos N" / ", Seder Nigunim" decorations.
     ScheduleRule("shab_mincha", SHABBOS_DAY, "Mincha",
-                 ZmanAnchored("shkia", "shabbos", -18, rounding="nearest",
+                 ZmanAnchored("candle_lighting", "shabbos_eve", 0, rounding="nearest",
                               grid=5, grid_rounding="nearest"),
                  bound=Bound("shkia", "not_after")),
     # Motzaei Shabbos Maariv: at tzeis 8.5 deg as displayed by chabad.org (nearest).
@@ -433,10 +473,11 @@ _BASE_RULES = (
                  when="first_selichos_night"),
 )
 
-# Early Erev Shabbos minyan + Shabbos-afternoon halacha shiur: run while
-# Friday plag is late enough (>= 17:50 across the corpus; all such weeks are
-# DST). The shul sometimes defers the season start a week after Tishrei —
-# that is a per-sheet suppression, not a rule (see PHASE3-FINDINGS).
+# Early Erev Shabbos minyan: runs while Friday candle lighting is at or after
+# 6:45pm (on at 6:47/6:49/6:53, off at 6:44/6:42/6:39 across 2022-2026 — the
+# shul's own "until candle lighting gets too early"), resumes for Shabbos
+# Noach and never earlier, and is not held when the Friday is 10 Teves. See
+# EARLY_ES_CONDITION below.
 _EARLY_ES_RULES = (
     ScheduleRule("early_es_mincha", EREV_SHABBOS_EARLY,
                  "Mincha (must be completely finished before Plag Hamincha)",
@@ -469,24 +510,26 @@ _EARLY_ES_RULES = (
                  qualifier="after", kind="zman"),
 )
 
-# Shabbos-afternoon halacha shiur, 30 min before Shabbos Mincha (-48 snapped
-# to the same 5-minute grid == Shabbos Mincha - 30). Runs through the DST
-# season — a longer window than the early-ES-minyan plag condition (the
-# corpus prints it on late-March Shabbosos after the early minyan has
-# stopped for the year).
+# Shabbos-afternoon halacha shiur, 30 min before Shabbos Mincha (same anchor,
+# -30, on the same 5-minute grid). Runs through the DST season — a longer
+# window than the early minyan's (the corpus prints it on late-March
+# Shabbosos after the early minyan has stopped for the year) — but, like it,
+# not before Shabbos Noach, and not on Shabbos Chol HaMoed.
 _HALACHA_SHIUR_RULES = (
     ScheduleRule("shab_halacha_shiur", SHABBOS_DAY,
                  "Halacha shiur, from the Shulchan Aruch Harav",
-                 ZmanAnchored("shkia", "shabbos", -48, rounding="nearest",
+                 ZmanAnchored("candle_lighting", "shabbos_eve", -30, rounding="nearest",
                               grid=5, grid_rounding="nearest")),
 )
 
-# Summer-holiday extras (school holidays, roughly mid-Dec..late Jan; the
-# range is operator-adjusted each year and lines are frequently overridden).
-_SUMMER_HOLIDAY_RULES = (
+# The 2:00pm weekday Mincha. It was fitted as a summer-holiday extra (14 Dec -
+# 27 Jan) together with a 9:00pm Maariv, but the sheets print it in scattered
+# runs of weeks at any time of year and not at all in that window in 5786 or
+# 5787, and print no 9:00pm Maariv except Chanukah's own (chanukah.py). So the
+# Maariv rule is gone and the Mincha is OFF by default: the operator switches
+# it on by giving the profile a condition ("always", or a date_range).
+_EXTRA_MINCHA_RULES = (
     ScheduleRule("holiday_early_mincha", WEEKDAY, "Mincha", FixedTime("14:00"),
-                 day_spec="Sun.–Thurs."),
-    ScheduleRule("holiday_late_maariv", WEEKDAY, "Maariv", FixedTime("21:00"),
                  day_spec="Sun.–Thurs."),
 )
 
@@ -505,17 +548,64 @@ LATE_SHACHARIS = "09:15"
 # shul does not hold — so the id is refused outright rather than trusted.
 RETIRED_PROFILE_IDS = frozenset({"weekday_915"})
 
+EARLY_ES_CONDITION = Condition("all_of", children=(
+    Condition("zman", zman="candle_lighting", op=">=", time="18:45"),
+    Condition("after_shabbos_bereishis"),
+    Condition("not_fast_friday"),
+))
+HALACHA_SHIUR_CONDITION = Condition("all_of", children=(
+    Condition("dst"),
+    Condition("after_shabbos_bereishis"),
+    Condition("not_shabbos_chol_hamoed"),
+))
+
 DEFAULT_PROFILES = (
     ScheduleProfile("base", "Year-round schedule", Condition("always"), _BASE_RULES),
     ScheduleProfile("early_erev_shabbos", "Early Erev Shabbos minyan season",
-                    Condition("zman", zman="plag_hamincha", op=">=", time="17:50"),
-                    _EARLY_ES_RULES),
+                    EARLY_ES_CONDITION, _EARLY_ES_RULES),
     ScheduleProfile("halacha_shiur_season", "Shabbos halacha shiur (DST season)",
-                    Condition("dst"), _HALACHA_SHIUR_RULES),
-    ScheduleProfile("summer_holidays", "Summer school-holiday extras",
-                    Condition("date_range", start_md="12-14", end_md="01-27"),
-                    _SUMMER_HOLIDAY_RULES),
+                    HALACHA_SHIUR_CONDITION, _HALACHA_SHIUR_RULES),
+    ScheduleProfile("summer_holidays", "Extra 2:00pm weekday Mincha (off unless switched on)",
+                    Condition("never"), _EXTRA_MINCHA_RULES),
 )
+
+
+def upgrade_stored_profiles(profiles: tuple[ScheduleProfile, ...]
+                            ) -> tuple[ScheduleProfile, ...]:
+    """Bring a STORED profile set (the plugin keeps the set it was seeded
+    with) up to the current defaults — but only where a value is still exactly
+    the superseded default. Anything an operator changed is left alone.
+
+    Without this, a rule corrected in DEFAULT_PROFILES never reaches a shul
+    whose set was saved before the correction: it would keep the plag >= 5:50
+    early-minyan season, the 14 Dec - 27 Jan 2:00pm Mincha / 9:00pm Maariv and
+    the old Shabbos Mincha anchor indefinitely."""
+    old_mincha = ZmanAnchored("shkia", "shabbos", -18, rounding="nearest",
+                              grid=5, grid_rounding="nearest")
+    old_shiur = ZmanAnchored("shkia", "shabbos", -48, rounding="nearest",
+                             grid=5, grid_rounding="nearest")
+    old_early = Condition("zman", zman="plag_hamincha", op=">=", time="17:50")
+    old_summer = Condition("date_range", start_md="12-14", end_md="01-27")
+    new_timing = {r.id: r.timing for r in _BASE_RULES + _HALACHA_SHIUR_RULES}
+    out = []
+    for p in profiles:
+        cond, rules = p.condition, list(p.rules)
+        if p.id == "early_erev_shabbos" and cond == old_early:
+            cond = EARLY_ES_CONDITION
+        elif p.id == "halacha_shiur_season" and cond == Condition("dst"):
+            cond = HALACHA_SHIUR_CONDITION
+        elif p.id == "summer_holidays" and cond == old_summer:
+            cond = Condition("never")
+            rules = [r for r in rules
+                     if not (r.id == "holiday_late_maariv"
+                             and r.timing == FixedTime("21:00"))]
+        for i, r in enumerate(rules):
+            if (r.id, r.timing) in (("shab_mincha", old_mincha),
+                                    ("shab_halacha_shiur", old_shiur)):
+                rules[i] = replace(r, timing=new_timing[r.id])
+        out.append(replace(p, condition=cond, rules=tuple(rules)))
+    return tuple(out)
+
 
 DEFAULT_NOTES = (
     NoteTemplate("kiddush_window_dst", "dst",

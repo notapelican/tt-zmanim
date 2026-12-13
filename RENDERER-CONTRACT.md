@@ -193,9 +193,8 @@ Shacharis on those days and echoes them in the block's `school_holidays`.
 
 Generated from real data: `assemble_week(date(2025, 12, 7))` — week of
 Parshas Vayeishev 5786. Cross-checked against the published sheet
-"5786 times -wk 11 to 13" (all times match; the shul hand-nudged three lines
-that week: Shabbos Mincha 19:40 and the shiur 19:10, both −5 from rule, and
-Shacharis 10:15 for 10:10).
+"5786 times -wk 11 to 13" (all times match; the shul hand-nudged one line
+that week: Shacharis 10:15 for 10:10).
 
 ```json
 {
@@ -239,9 +238,9 @@ Shacharis 10:15 for 10:10).
     {"rule_id": "z_shema_shab", "section": "Shabbos Day and Motzaei Shabbos", "label": "Morning Shema", "kind": "zman", "day_spec": null, "date": "2025-12-13", "time": "09:11", "qualifier": "finish by", "source": "zmanim"},
     {"rule_id": "shab_tehillim", "section": "Shabbos Day and Motzaei Shabbos", "label": "Tehillim", "kind": "minyan", "day_spec": null, "date": null, "time": "08:15", "qualifier": null, "source": "rule", "profile_id": "base"},
     {"rule_id": "shab_shacharis_mev", "section": "Shabbos Day and Motzaei Shabbos", "label": "Shacharis (Kiddush / farbrengen after Musaf)", "kind": "minyan", "day_spec": null, "date": null, "time": "10:10", "qualifier": null, "source": "rule", "profile_id": "base"},
-    {"rule_id": "shab_mincha", "section": "Shabbos Day and Motzaei Shabbos", "label": "Mincha followed by Seder Nigunim", "kind": "minyan", "day_spec": null, "date": "2025-12-13", "time": "19:45", "qualifier": null, "source": "rule", "bound": {"zman": "shkia", "direction": "not_after", "date": "2025-12-13", "time": "20:01"}, "profile_id": "base"},
+    {"rule_id": "shab_mincha", "section": "Shabbos Day and Motzaei Shabbos", "label": "Mincha followed by Seder Nigunim", "kind": "minyan", "day_spec": null, "date": "2025-12-13", "time": "19:40", "qualifier": null, "source": "rule", "bound": {"zman": "shkia", "direction": "not_after", "date": "2025-12-13", "time": "20:00"}, "profile_id": "base"},
     {"rule_id": "motzaei_maariv", "section": "Shabbos Day and Motzaei Shabbos", "label": "Motzaei Shabbos, Maariv", "kind": "minyan", "day_spec": null, "date": "2025-12-13", "time": "20:44", "qualifier": null, "source": "rule", "bound": {"zman": "tzeis_shabbos", "direction": "not_before", "date": "2025-12-13", "time": "20:44"}, "profile_id": "base"},
-    {"rule_id": "shab_halacha_shiur", "section": "Shabbos Day and Motzaei Shabbos", "label": "Halacha shiur, from the Shulchan Aruch Harav", "kind": "minyan", "day_spec": null, "date": "2025-12-13", "time": "19:15", "qualifier": null, "source": "rule", "profile_id": "halacha_shiur_season"}
+    {"rule_id": "shab_halacha_shiur", "section": "Shabbos Day and Motzaei Shabbos", "label": "Halacha shiur, from the Shulchan Aruch Harav", "kind": "minyan", "day_spec": null, "date": "2025-12-13", "time": "19:10", "qualifier": null, "source": "rule", "profile_id": "halacha_shiur_season"}
   ],
   "molad": "Molad for Teves: Shabbos 2:22am and 10 chalakim, Jerusalem Standard Time.  Rosh Chodesh Teves: Shabbos kodesh and yom rishon.",
   "notes": [

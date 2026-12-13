@@ -171,7 +171,10 @@ def profiles_to_json(profiles) -> list[dict]:
 
 
 def profiles_from_json(data: list[dict]) -> tuple[ScheduleProfile, ...]:
-    return tuple(_profile_from_json(d) for d in data)
+    # A stored set still carrying a superseded DEFAULT (never an operator's
+    # own edit) is brought up to the current one — see upgrade_stored_profiles.
+    from engine.rules import upgrade_stored_profiles
+    return upgrade_stored_profiles(tuple(_profile_from_json(d) for d in data))
 
 
 def notes_to_json(notes) -> list[dict]:

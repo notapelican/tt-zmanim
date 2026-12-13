@@ -21,8 +21,8 @@ including seasonal-profile switching at 59/62).
 | Early ES Kabbolas Shabbos | **at plag** | 26/28 |
 | Early ES kiddush/Shema lines | kiddush "before **tzeis − 30** or after **tzeis**"; Kerias Shema / kezayis "from/after **tzeis**" | 84/84 |
 | Shabbos morning | Mevorchim → Tehillim **8:15** + Shacharis **10:10**; otherwise Chassidus **9:15** + Shacharis **10:00** | 109/116 |
-| Shabbos Mincha | **shkia − 18 min snapped to the nearest 5-minute mark** | 43/56⁴ |
-| Halacha shiur (Shabbos) | **Shabbos Mincha − 30 min** (= shkia − 48 on the same 5-min grid) | 24/32⁴ |
+| Shabbos Mincha | **Friday's candle-lighting time, to the nearest 5 minutes** (superseded *shkia − 18 snapped*, 44/56 — email-corpus review, 163/173 archive-wide) | 54/56⁴ |
+| Halacha shiur (Shabbos) | **Shabbos Mincha − 30 min** | 31/32⁴ |
 | Motzaei Shabbos Maariv | tzeis 8.4° (the Phase-1 zman, ceil) | 57/58 |
 
 ¹ ² ³ ⁴ — every miss triaged below.
@@ -32,7 +32,11 @@ including seasonal-profile switching at 59/62).
 1. **`base`** — always active: the fixed Shacharis sets, weekday Mincha/Maariv,
    regular Erev Shabbos lines, Shabbos-day lines.
 2. **`early_erev_shabbos`** — the early Erev Shabbos Mincha / candles-from-plag /
-   Kabbolas Shabbos minyan. Condition recovered from the corpus: **Friday plag
+   Kabbolas Shabbos minyan. **Superseded (email-corpus review): the condition
+   is now Friday candle lighting ≥ 6:45pm, not before Erev Shabbos Noach, and
+   not when the Friday is 10 Teves — 62/62; the same Noach gate, plus "not on
+   Shabbos Chol HaMoed", applies to the halacha shiur.** The original fit, for
+   the record: **Friday plag
    ≥ 5:50pm** (17:50 separates every season-boundary week: last-on 2026-03-20
    plag 17:54, first-off 2026-03-27 plag 17:46; earliest-on 2021-10-15 plag
    17:51). All qualifying weeks are DST weeks. **59/62 agreement**; all 3
@@ -49,7 +53,11 @@ including seasonal-profile switching at 59/62).
    sheets keep the shiur after the early minyan has stopped; winter sheets
    never print it). First-DST-week sheets sometimes defer it together with the
    early minyan (same resume-lag suppression).
-4. **`summer_holidays`** (default window **14 Dec – 27 Jan**, operator-adjusted
+4. **`summer_holidays`** — **now OFF by default** (condition `never`; the
+   operator switches the 2:00pm Mincha on) and the 9:00pm Maariv rule is
+   removed: neither is on any 5786/5787 sheet in the window, and the only
+   9:00pm Maariv the sheets print is Chanukah's own. Originally (default
+   window **14 Dec – 27 Jan**, operator-adjusted
    yearly): adds fixed **Mincha 2:00pm** and **Maariv 9:00pm**. See "sporadic
    extras" below — this is the one profile whose activation the corpus does
    *not* pin to a clean condition.
@@ -144,4 +152,4 @@ YK only.)
   edit crosses it).
 - `engine/assemble.py` — `generate(start, end)` → plain-data week/day blocks
   (structure specified field-by-field in `RENDERER-CONTRACT.md`).
-- `engine/validate_rules.py` — asserting golden regression (baseline 779).
+- `engine/validate_rules.py` — asserting golden regression (baseline 796).
