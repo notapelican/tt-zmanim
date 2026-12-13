@@ -73,7 +73,14 @@ class WeekContext:
     weekdays: tuple[date, ...]
     zman_weekdays: tuple[date, ...] = ()
     mevorchim: bool = False
+    # `selichos_shabbos` is the LAST SHABBOS OF ELUL (the name predates the
+    # distinction and is kept because stored profile sets carry it as a rule's
+    # `when`): Tehillim and the Mevorchim-style Shacharis. Selichos themselves
+    # begin that night in most years, but a week earlier when Rosh Hashana is
+    # on Monday or Tuesday — `first_selichos_night` is the Shabbos they
+    # actually begin after.
     selichos_shabbos: bool = False
+    first_selichos_night: bool = False
     engine: ZmanimEngine = field(default_factory=ZmanimEngine, compare=False)
 
     def zman(self, anchor: str, d: date, rounding: str | None = None) -> datetime:
@@ -147,6 +154,11 @@ class Bound:
 
 # --- rules and profiles ---------------------------------------------------
 
+# The lines of the first Selichos night itself (as opposed to the last Shabbos
+# of Elul's morning schedule) — see WeekContext.first_selichos_night.
+FIRST_SELICHOS_RULE_IDS = frozenset({"selichos_farbrengen", "selichos_goral"})
+
+
 @dataclass(frozen=True)
 class ScheduleRule:
     """One davening line. `when` optionally gates the line on week state
@@ -177,7 +189,13 @@ class ScheduleRule:
         if self.when == "not_mevorchim":
             return not ctx.mevorchim
         if self.when == "selichos_shabbos":
+            # A profile set stored before the two were told apart still gates
+            # the Selichos-night lines on "selichos_shabbos".
+            if self.id in FIRST_SELICHOS_RULE_IDS:
+                return ctx.first_selichos_night
             return ctx.selichos_shabbos
+        if self.when == "first_selichos_night":
+            return ctx.first_selichos_night
         return True
 
     def resolve(self, ctx: WeekContext) -> dict | None:
@@ -405,13 +423,14 @@ _BASE_RULES = (
                  ZmanAnchored("tzeis_shabbos", "shabbos", 0, rounding="nearest"),
                  bound=Bound("tzeis_shabbos", "not_before")),
     # Selichos night: farbrengen leading up to the first Selichos, then
-    # Selichos followed by the Goral to the Rebbe.
+    # Selichos followed by the Goral to the Rebbe. Usually the last Shabbos of
+    # Elul, but a week earlier when Rosh Hashana is on Monday or Tuesday.
     ScheduleRule("selichos_farbrengen", SHABBOS_DAY,
                  "Farbrengen leading up to Selichos", FixedTime("23:00"),
-                 when="selichos_shabbos"),
+                 when="first_selichos_night"),
     ScheduleRule("selichos_goral", SHABBOS_DAY,
                  "Selichos followed by Goral to the Rebbe", FixedTime("23:55"),
-                 when="selichos_shabbos"),
+                 when="first_selichos_night"),
 )
 
 # Early Erev Shabbos minyan + Shabbos-afternoon halacha shiur: run while
@@ -541,7 +560,8 @@ def davening_lines(ctx: WeekContext,
     # BOTH halves and print a Shabbos morning with no Shacharis at all. The
     # decision is made here, against the resolved set, because a per-rule
     # `when` cannot see whether its own replacement is in the profile set.
-    if any(r.when == "selichos_shabbos" for _, r in resolved):
+    if any(r.when == "selichos_shabbos" and r.id not in FIRST_SELICHOS_RULE_IDS
+           for _, r in resolved):
         resolved = [(l, r) for l, r in resolved
                     if not (r.when == "not_mevorchim" and r.section == SHABBOS_DAY)]
     lines = _place_after([l for l, _ in resolved],

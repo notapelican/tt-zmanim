@@ -66,6 +66,12 @@ def _shift_hhmm(hhmm: str, minutes: int) -> str:
     return f"{total // 60 % 24:02d}:{total % 60:02d}"
 
 
+def _shift_exact(hhmm: str, minutes: int) -> str:
+    """'08:00' shifted by N minutes, no rounding -> 'HH:MM'."""
+    total = int(hhmm[:2]) * 60 + int(hhmm[3:5]) + minutes
+    return f"{total // 60 % 24:02d}:{total % 60:02d}"
+
+
 def _line(label, time_s, *, day_spec=None, date_iso=None, rule_id=None,
           section=WEEKDAY, kind="minyan"):
     return {"rule_id": rule_id, "section": section, "label": label,
@@ -234,39 +240,70 @@ def _elul(notes, sunday, shabbos):
 
 def _selichos_season(entries, notes, sunday, shabbos, engine, week_days):
     """Rule 8b/8d: weekday Selichos before Rosh Hashana. From the day after
-    Selichos Shabbos through Erev Rosh Hashana, each Shacharis is preceded by
-    a Selichos line; the first day (Sunday, Selichos already said Motzaei
-    Shabbos) and Erev Rosh Hashana (earlier first Selichos + Hatoras Nedarim)
-    are their own cases. Shacharis times themselves never change."""
-    from engine.assemble import format_day_spec
+    the first Selichos night through Erev Rosh Hashana, each Shacharis is
+    preceded by a Selichos line. Shacharis times themselves never change.
+
+    - The Sunday straight after the midnight Selichos has none.
+    - Weekdays, Friday included: 5:50am & 7:00am.
+    - A later Sunday (only when Rosh Hashana is on Monday or Tuesday, and
+      Selichos therefore began a week early): 30 minutes before each Sunday
+      Shacharis — 7:30am & 8:45am on the 5786 sheet (Sun 21 Sep 2025).
+    - Erev Rosh Hashana: earlier (5:30am & 6:30am) + Hatoras Nedarim. On a
+      Sunday (5783) the sheet had Selichos 45 minutes before each Shacharis.
+    """
+    from engine.assemble import day_spec_includes, format_day_spec
     selichos_days = [d for d in week_days if luach.is_selichos_weekday(d)]
     if not selichos_days:
         return
-    first_day = min(selichos_days)
+    first_day = (luach.elul_selichos_shabbos(to_hebrew(selichos_days[0]).year)
+                 + timedelta(days=1))
     erev_rh = next((d for d in week_days
                     if "Erev Rosh Hashana" in luach.day_labels(d)), None)
-    regular = [d for d in selichos_days if d != first_day and d != erev_rh]
+    # Days davening the Sunday Shacharis pair (Sunday, or a public holiday).
+    sun_idx = _find(entries, "shacharis_sun_1")
+    sun_spec = entries[sun_idx]["day_spec"] if sun_idx is not None else None
+    sunday_like = [d for d in selichos_days if day_spec_includes(sun_spec, d)]
+    rest = [d for d in selichos_days if d != first_day and d != erev_rh]
+    regular = [d for d in rest if d not in sunday_like]
+    sundays = [d for d in rest if d in sunday_like]
 
-    before_1, before_2 = [], []  # spliced immediately before each Shacharis
+    def minus(rule_id: str, minutes: int) -> str | None:
+        i = _find(entries, rule_id)
+        return None if i is None else _shift_exact(entries[i]["time"][:5], -minutes)
+
+    before: dict[str, list[dict]] = {}  # Shacharis rule_id -> Selichos before it
     if regular:
         spec = format_day_spec(regular)
-        before_1.append(_line("Selichos", "05:50", day_spec=spec, rule_id="sd_selichos_1"))
-        before_2.append(_line("Selichos", "07:00", day_spec=spec, rule_id="sd_selichos_2"))
+        before.setdefault("shacharis_wk_1", []).append(
+            _line("Selichos", "05:50", day_spec=spec, rule_id="sd_selichos_1"))
+        before.setdefault("shacharis_wk_2", []).append(
+            _line("Selichos", "07:00", day_spec=spec, rule_id="sd_selichos_2"))
+    if sundays:
+        spec = format_day_spec(sundays)
+        for n in ("1", "2"):
+            t = minus(f"shacharis_sun_{n}", 30)
+            if t:
+                before.setdefault(f"shacharis_sun_{n}", []).append(
+                    _line("Selichos", t, day_spec=spec, rule_id=f"sd_selichos_sun_{n}"))
     if erev_rh is not None and erev_rh != first_day:
         wd = _WD[erev_rh.weekday()]
-        before_1.append(_line("Selichos", "05:30", day_spec=wd,
-                              date_iso=erev_rh.isoformat(), rule_id="sd_selichos_erev_rh_1"))
-        before_2.append(_line("Selichos", "06:30", day_spec=wd,
-                              date_iso=erev_rh.isoformat(), rule_id="sd_selichos_erev_rh_2"))
+        if erev_rh in sunday_like:
+            times = {f"shacharis_sun_{n}": minus(f"shacharis_sun_{n}", 45)
+                     for n in ("1", "2")}
+        else:
+            times = {"shacharis_wk_1": "05:30", "shacharis_wk_2": "06:30"}
+        for n, (anchor, t) in enumerate(times.items(), 1):
+            if t:
+                before.setdefault(anchor, []).append(
+                    _line("Selichos", t, day_spec=wd, date_iso=erev_rh.isoformat(),
+                          rule_id=f"sd_selichos_erev_rh_{n}"))
 
-    # Splice before shacharis_wk_2 first: it sits later in `entries` than
-    # shacharis_wk_1, so this insertion cannot shift that earlier index.
-    idx2 = _find(entries, "shacharis_wk_2")
-    if idx2 is not None and before_2:
-        entries[idx2:idx2] = before_2
-    idx1 = _find(entries, "shacharis_wk_1")
-    if idx1 is not None and before_1:
-        entries[idx1:idx1] = before_1
+    # Spliced immediately before each Shacharis, looked up afresh each time
+    # so an earlier insertion cannot shift a later index.
+    for anchor, new in before.items():
+        idx = _find(entries, anchor)
+        if idx is not None:
+            entries[idx:idx] = new
 
     if erev_rh is not None:
         # Printed inside the davening block, directly under the Shacharis

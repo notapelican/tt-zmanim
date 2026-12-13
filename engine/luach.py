@@ -200,30 +200,68 @@ def mevorchim_month(d: date) -> str | None:
     return names[h.month]  # next month's name
 
 
-def elul_selichos_shabbos(hy: int) -> date:
+def last_shabbos_of_elul(hy: int) -> date:
     """The last Shabbos of Elul `hy` — the Shabbos immediately preceding Rosh
-    Hashana of `hy` + 1, when Selichos begin that night. Never technically
-    Mevorchim (Tishrei is not blessed), but the sheets give it the Mevorchim-
-    style Shabbos-morning schedule anyway."""
+    Hashana of `hy` + 1. Never technically Mevorchim (Tishrei is not blessed),
+    but the sheets give it the Mevorchim-style Shabbos-morning schedule
+    (Tehillim, the later Shacharis, Tishrei's molad) anyway."""
     d = rosh_hashanah(hy + 1) - timedelta(days=1)
     while d.weekday() != SATURDAY:
         d -= timedelta(days=1)
     return d
 
 
+def elul_selichos_shabbos(hy: int) -> date:
+    """The Shabbos on whose Motzaei Shabbos Selichos begin in Elul `hy`.
+
+    Normally the last Shabbos of Elul. When Rosh Hashana falls on Monday or
+    Tuesday that leaves fewer than four days of Selichos, so they begin the
+    Motzaei Shabbos a week earlier (5786: RH Tuesday 23 Sep 2025, first
+    Selichos Motzaei Shabbos 13 Sep, and the 14-20 Sep sheet carries Selichos
+    all week). Everything else the sheets hang on "the Shabbos before Rosh
+    Hashana" stays on `last_shabbos_of_elul`."""
+    rh = rosh_hashanah(hy + 1)
+    d = last_shabbos_of_elul(hy)
+    if rh.weekday() in (0, 1):          # Monday, Tuesday
+        d -= timedelta(days=7)
+    return d
+
+
+def is_last_shabbos_of_elul(d: date) -> bool:
+    """Shabbos `d` is the last Shabbos of Elul (the Shabbos before Rosh
+    Hashana): Tehillim, the Mevorchim-style Shacharis, Tishrei's molad."""
+    return d.weekday() == SATURDAY and d == last_shabbos_of_elul(to_hebrew(d).year)
+
+
 def is_selichos_shabbos(d: date) -> bool:
-    """Shabbos `d` is the last Shabbos of Elul (Selichos begin Motzaei
-    Shabbos `d`)."""
+    """Selichos begin on Motzaei Shabbos `d` (see `elul_selichos_shabbos`)."""
     return d.weekday() == SATURDAY and d == elul_selichos_shabbos(to_hebrew(d).year)
 
 
 def is_selichos_weekday(d: date) -> bool:
-    """Civil date `d` falls in the weekday Selichos season: after Selichos
-    Shabbos, before Rosh Hashana."""
+    """Civil date `d` falls in the weekday Selichos season: after the Shabbos
+    of the first Selichos, before Rosh Hashana."""
     if d.weekday() == SATURDAY:
         return False
     hy = to_hebrew(d).year
     return elul_selichos_shabbos(hy) < d < rosh_hashanah(hy + 1)
+
+
+def is_tishrei_through_bereishis(shabbos: date) -> bool:
+    """Shabbos `shabbos` falls between Rosh Hashana and Shabbos Bereishis,
+    inclusive — the stretch in which the seasonal minyanim (early Erev
+    Shabbos minyan, halacha shiur) have not yet resumed; they start again
+    for Shabbos Noach."""
+    hy = to_hebrew(shabbos).year
+    bereishis = _saturday_on_or_after(from_hebrew(hy, "Tishrei", 24))
+    return rosh_hashanah(hy) <= shabbos <= bereishis
+
+
+def is_fast_day(d: date) -> bool:
+    """Civil date `d` is a public fast as observed (after any deferral)."""
+    hy = to_hebrew(d).year
+    return any(f["date"] == d and f["name"] != "Taanis Bechorim"
+               for year in (hy, hy - 1, hy + 1) for f in fasts(year))
 
 
 def rosh_chodesh_announcement(d: date) -> dict | None:
@@ -444,8 +482,15 @@ def _pirkei_avos_schedule(hyear: int) -> dict[date, tuple[int, ...]]:
     festival = _festival_shabbos_dates(hyear)
     slots = []
     d = first
+    # Shabbos Chazon that is itself 8 or 9 Av (the fast begins that evening,
+    # or is deferred from that day): Mincha is early and no Pirkei Avos is
+    # said, and the sheets do not make the chapter up — the cycle simply
+    # resumes the next week (5782: Mattos-Masei 2, Va'eschanan 3 ... Shoftim 6,
+    # Ki Seitzei 1 & 2; 5785 the same).
+    av = month_number(hyear, "Av")
     while d <= last:
-        if d not in festival:
+        h = to_hebrew(d)
+        if d not in festival and not (h.month == av and h.day in (8, 9)):
             slots.append(d)
         d += timedelta(days=7)
     # Assign 1..6 cycling; double on the final Shabbosos so the year ends on 6.
@@ -543,11 +588,33 @@ def nsw_public_holidays(year: int) -> dict[date, str]:
     hol[easter - timedelta(days=1)] = "Easter Saturday"
     hol[easter] = "Easter Sunday"
     hol[easter + timedelta(days=1)] = "Easter Monday"
-    hol[date(year, 4, 25)] = "Anzac Day"
+    anzac = date(year, 4, 25)
+    hol[anzac] = "Anzac Day"
+    # The additional Anzac Day holiday on the Monday when 25 April falls on a
+    # weekend: NSW from 2026 only (Mon 27 Apr 2026 is on the shul's sheet as a
+    # public holiday; Sat 25 Apr 2020 had no Monday holiday and none printed).
+    if year >= 2026 and anzac.weekday() >= SATURDAY:
+        hol[anzac + timedelta(days=7 - anzac.weekday())] = "Anzac Day (additional day)"
     june1 = date(year, 6, 1)
     hol[june1 + timedelta(days=(7 - june1.weekday()) % 7 + 7)] = "King's Birthday"
     oct1 = date(year, 10, 1)
     hol[oct1 + timedelta(days=(7 - oct1.weekday()) % 7)] = "Labour Day"
-    observed(date(year, 12, 25), "Christmas Day")
-    observed(date(year, 12, 26), "Boxing Day")
+    # Christmas Day and Boxing Day are adjacent, so their substitute days must
+    # not land on each other (NSW Public Holidays Act): a weekend Christmas or
+    # Boxing Day each gets its OWN additional day.
+    #   25 Dec Sat -> Mon 27 and (Boxing Day Sun) Tue 28
+    #   25 Dec Sun -> Tue 27 (Mon 26 is Boxing Day itself)
+    #   26 Dec Sat -> Mon 28
+    # 2022: Sun 25, Mon 26, Tue 27 — "Public holidays: Sun, Mon & Tues." on
+    # the 5783 sheet.
+    xmas, boxing = date(year, 12, 25), date(year, 12, 26)
+    hol[xmas] = "Christmas Day"
+    hol[boxing] = "Boxing Day"
+    if xmas.weekday() == SATURDAY:
+        hol[date(year, 12, 27)] = "Christmas Day (observed)"
+        hol[date(year, 12, 28)] = "Boxing Day (observed)"
+    elif xmas.weekday() == 6:
+        hol[date(year, 12, 27)] = "Christmas Day (observed)"
+    elif boxing.weekday() == SATURDAY:
+        hol[date(year, 12, 28)] = "Boxing Day (observed)"
     return hol

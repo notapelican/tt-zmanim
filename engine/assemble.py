@@ -397,7 +397,7 @@ _WD_FULL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "S
 
 
 def molad_text(shabbos: date) -> str | None:
-    if luach.is_selichos_shabbos(shabbos):
+    if luach.is_last_shabbos_of_elul(shabbos):
         # The Shabbos before Rosh Hashana announces Tishrei's molad, but
         # Tishrei is never "benched" (no Rosh Chodesh clause, no announcement
         # framing) — the Alter Rebbe's teaching in special_days/week_notes
@@ -453,13 +453,16 @@ def week_notes(sunday: date, shabbos: date, engine: ZmanimEngine,
             # Deliberately unnamed (just "a public holiday") per shul preference.
             out.append(f"{_WD_ABBR[d.weekday()]} {d.day} {d:%b} is a public holiday: "
                        "Shacharis follows the Sunday schedule.")
-    if luach.is_selichos_shabbos(shabbos):
+    if luach.is_last_shabbos_of_elul(shabbos):
         out.append(
             "We do not bench the incoming month of Tishrei. The Alter Rebbe "
             "said in the name of the Baal Shem Tov, “Tishrei is blessed "
             "by the Holy One, blessed be He, Himself. And with the power of "
             "that blessing, the Jews bless the other eleven months of the "
             "year.”")
+    # The Goral follows the first Selichos, which is a week before the last
+    # Shabbos of Elul when Rosh Hashana is on Monday or Tuesday.
+    if luach.is_selichos_shabbos(shabbos):
         out.append("For an entry in the Goral, contact Yitzchok Barber on 0411 422 770")
     return out
 
@@ -522,7 +525,8 @@ def build_week_context(sunday: date, engine: ZmanimEngine | None = None,
         weekdays=weekdays,
         zman_weekdays=zman_weekdays,
         mevorchim=luach.mevorchim_month(shabbos) is not None,
-        selichos_shabbos=luach.is_selichos_shabbos(shabbos),
+        selichos_shabbos=luach.is_last_shabbos_of_elul(shabbos),
+        first_selichos_night=luach.is_selichos_shabbos(shabbos),
         engine=engine)
 
 

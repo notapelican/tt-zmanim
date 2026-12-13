@@ -429,7 +429,9 @@ def check_late_shacharis(sc: Score):
           ["06:15", "07:30", "09:15"], "day_minyanim on a school-holiday Friday")
 
     # Chol HaMoed and 11-21 Tishrei need no setting.
-    for d, what in ((date(2027, 4, 26), "Chol HaMoed Pesach"),
+    # (Not Mon. 26 Apr 2027: that is the additional Anzac Day public holiday,
+    # which davens the Sunday set.)
+    for d, what in ((date(2028, 4, 13), "Chol HaMoed Pesach"),
                     (date(2026, 9, 29), "Chol HaMoed Succos"),
                     (date(2026, 9, 23), "12 Tishrei")):
         got = [e["time"] for e in day_minyanim(d, engine=ENGINE) if e["label"] == "Shacharis"]
