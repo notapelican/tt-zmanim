@@ -13,8 +13,11 @@ WORKDIR /app
 
 # Install Python deps and the Chromium build Playwright drives. --with-deps
 # pulls the OS libraries headless Chromium needs.
+# libatomic1 first: Playwright's own node needs it just to start, so --with-deps
+# cannot be what installs it, and the slim base image does not carry it.
 COPY service/requirements.txt /app/service/requirements.txt
-RUN pip install -r service/requirements.txt \
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && pip install -r service/requirements.txt \
     && playwright install --with-deps chromium
 
 # Engine is copied unchanged; the service imports it directly.
