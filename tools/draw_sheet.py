@@ -28,6 +28,8 @@ TOP, BOTTOM = 88, 2804
 INK, NAVY, DEEP, PALE = "#14161c", "#1f3a93", "#172d75", "#dfe7f7"
 DOT, RULE = "#6c7690", "#9aa3ba"
 FONTS = Path(__file__).parent / "fonts"
+SEAL = Path(__file__).parent / "seal.png"
+SEAL_SIZE = 226
 NAME = "Tzemach Tzedek Community Centre"
 ADDRESS = ("1 Penkivil St, Bondi, NSW", "PO Box 477 Waverley NSW 2024", "www.ttcc.org.au")
 
@@ -184,9 +186,9 @@ class Pen:
         self.put(LEFT, [(NAME, font("SemiBold", 60))], base=self.y + 60)
         if self.d:
             # Drawn left to right, so the Hebrew letters go in reversed.
-            he = ImageFont.truetype(str(FONTS / "Assistant-Hebrew.ttf"), 44, layout_engine=ImageFont.Layout.BASIC)
-            self.d.text((RIGHT, self.y + 57), "ד״סב", font=he, fill=INK, anchor="rs")
-        big = next(f for f in (font("Bold", n) for n in range(84, 40, -2)) if f.getlength(title) <= RIGHT - LEFT)
+            he = ImageFont.truetype(str(FONTS / "Assistant-Hebrew.ttf"), 32, layout_engine=ImageFont.Layout.BASIC)
+            self.d.text((RIGHT, self.y - 18), "ד״סב", font=he, fill=INK, anchor="rs")
+        big = next(f for f in (font("Bold", n) for n in range(84, 40, -2)) if f.getlength(title) <= RIGHT - LEFT - SEAL_SIZE - 40)
         self.put(LEFT, [(title, big)], NAVY, base=self.y + 156)
         self.put(LEFT, [(dates, font("Regular", 56))], base=self.y + 232)
         self.y += 268
@@ -264,6 +266,8 @@ def draw_png(doc: dict) -> bytes:
     draw = ImageDraw.Draw(image)
     lay(draw, size, air)
     footer(draw, notes)
+    seal = Image.open(SEAL).convert("RGBA").resize((SEAL_SIZE, SEAL_SIZE), Image.LANCZOS)
+    image.paste(seal, (RIGHT - SEAL_SIZE, TOP + 8), seal)
     out = io.BytesIO()
     image.save(out, "PNG")
     return out.getvalue()

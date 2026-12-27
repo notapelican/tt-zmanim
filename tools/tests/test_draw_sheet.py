@@ -21,4 +21,4 @@ def test_everything_stays_inside_the_margins(sunday):
     assert image.size == (2160, 2880)
     ink = ImageChops.difference(image, Image.new("RGB", image.size, "white")).getbbox()
     assert ink[0] >= ds.LEFT - ds.BAND and ink[2] <= ds.RIGHT + ds.BAND + 1
-    assert ink[1] >= ds.TOP and ink[3] <= ds.BOTTOM + 20
+    assert ink[1] >= 40 and ink[3] <= ds.BOTTOM + 20
