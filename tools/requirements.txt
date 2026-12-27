@@ -1,4 +1,4 @@
-# For tools/week_sheet.py: the sheet renderer plus a PDF text reader.
+# For tools/week_sheet.py. No browser needed: the image is drawn with Pillow.
 python-docx>=1.2.0
-playwright>=1.40
+pillow>=10.1
 pypdf>=5

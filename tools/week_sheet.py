@@ -702,14 +702,13 @@ def main(argv=None) -> None:
         print("\n".join("  " + describe(*x) for x in numbered(doc)))
         return
 
-    from engine.render_html import render_html
-    from service.raster import html_to_png
+    from tools.draw_sheet import draw_png
     from service.render_whatsapp import render_whatsapp
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     text = render_whatsapp(doc)
     (out / f"ttcc-times-{week}.txt").write_text(text, encoding="utf-8")
-    (out / f"ttcc-times-{week}.png").write_bytes(html_to_png(render_html(doc), variant="portrait"))
+    (out / f"ttcc-times-{week}.png").write_bytes(draw_png(doc))
     print(f"\nMade {out / f'ttcc-times-{week}.png'} and {out / f'ttcc-times-{week}.txt'}")
 
 

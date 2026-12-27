@@ -303,4 +303,5 @@ week, prints only what differed or couldn't be read, and writes the tall image a
     python -m tools.week_sheet sheet.pdf [correction.pdf] --week 2026-12-27 --out out
 
 `--week` is the Sunday. Run it with `--help` for the options that settle a printed line by hand.
-Set `TTCC_CHROMIUM_PATH` if Playwright has no browser of its own.
+No browser is needed: `tools/draw_sheet.py` draws the image itself, from the same laid-out lines as
+`engine/render_html.py`. A new kind of line there needs drawing here too.
