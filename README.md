@@ -293,3 +293,14 @@ then offers the usual one-click update. Full detail and the failure modes are in
 
 The version you tag must be **higher** than what is installed, or the update will
 not register.
+
+## Weekly check against the emailed sheet
+
+`tools/week_sheet.py` reads the emailed times sheet (PDF), puts its times over the engine's for one
+week, prints only what differed or couldn't be read, and writes the tall image and the WhatsApp text.
+
+    pip install -r tools/requirements.txt
+    python -m tools.week_sheet sheet.pdf [correction.pdf] --week 2026-12-27 --out out
+
+`--week` is the Sunday. Run it with `--help` for the options that settle a printed line by hand.
+Set `TTCC_CHROMIUM_PATH` if Playwright has no browser of its own.
