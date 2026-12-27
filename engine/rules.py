@@ -345,6 +345,7 @@ class Timesheet:
     applied. Overrides always win over rules and are keyed by the line's
     rule_id (or a fresh id for added lines):
         {"<rule_id>": {"time": "19:15"}}         edit a time
+        {"<rule_id>": {"day_spec": "Mon., Wed."}}  edit the days it covers
         {"<rule_id>": {"suppress": true}}        drop the line/section
         {"add:<id>": {full line dict}}           insert a manual line
     Keys may be block-scoped as "week:<sunday ISO>|<rule_id>" or
@@ -373,6 +374,9 @@ def apply_overrides(lines: list[dict], overrides: dict[str, dict]) -> list[dict]
     ``after`` is metadata, not a printed field, so it is stripped here."""
     out = []
     for line in lines:
+        if line.get("_erev"):       # shielded copy: assemble._keep_erev_days
+            out.append({k: v for k, v in line.items() if k != "_erev"})
+            continue
         ov = overrides.get(line.get("rule_id", ""))
         if ov:
             if ov.get("suppress"):

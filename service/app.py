@@ -201,9 +201,32 @@ def health() -> dict:
     }
 
 
+def _attach_calculated(req: GenerateRequest, doc: dict) -> None:
+    """Give each EDITED block a `calculated` list: its lines as they would print
+    with no line edits. Edits are applied inside the engine, which leaves no
+    trace of a hidden line or of a time's original value — and an editor that
+    reopens a saved week needs both, to offer "restore" and to work out the
+    smallest edit. School-holiday days are a setting, not a line edit, so they
+    count as calculated. Metadata for editors: no renderer reads it."""
+    edits = req.overrides or {}
+    setting = {k: v for k, v in edits.items()
+               if k.split("|", 1)[-1] == "school_holidays"}
+    if len(setting) == len(edits):
+        return
+    bare = any("|" not in k for k in edits)
+    touched = {k.split("|", 1)[0] for k in edits if k not in setting}
+    plain = _generate_doc(req.model_copy(update={"overrides": setting}))
+    for block, was in zip(doc["blocks"], plain["blocks"]):
+        key = (f"day:{block['date']}" if block["type"] == "day"
+               else f"week:{block['civil_start']}")
+        if bare or key in touched:
+            block["calculated"] = was["entries"]
+
+
 @app.post("/generate", dependencies=[Depends(require_auth)])
 def post_generate(req: GenerateRequest) -> dict:
     doc = _generate_doc(req)
+    _attach_calculated(req, doc)
     return {**doc, "engine_version": engine_version()}
 
 

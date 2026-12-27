@@ -24,8 +24,25 @@ class TTCC_Zmanim_Storage {
 		return $wpdb->prefix . 'ttcc_profile_sets';
 	}
 
+	/** Edits saved from the front-end generator, one row per week. */
+	public static function week_edits_table() {
+		global $wpdb;
+		return $wpdb->prefix . 'ttcc_week_edits';
+	}
+
+	/** Bump when install() changes, so an over-the-air update upgrades too. */
+	const DB_VERSION        = '2';
+	const DB_VERSION_OPTION = 'ttcc_zmanim_db';
+
+	/** Plugin updates do not run the activation hook; this covers them. */
+	public static function maybe_upgrade() {
+		if ( get_option( self::DB_VERSION_OPTION ) !== self::DB_VERSION ) {
+			self::install();
+		}
+	}
+
 	/**
-	 * Create/upgrade tables. Called on activation via dbDelta.
+	 * Create/upgrade tables via dbDelta. Called on activation and after an update.
 	 */
 	public static function install() {
 		global $wpdb;
@@ -67,6 +84,21 @@ class TTCC_Zmanim_Storage {
 				KEY is_active (is_active)
 			) {$charset};"
 		);
+
+		$weeks = self::week_edits_table();
+		dbDelta(
+			"CREATE TABLE {$weeks} (
+				week DATE NOT NULL,
+				rev BIGINT UNSIGNED NOT NULL DEFAULT 0,
+				edits LONGTEXT NULL,
+				history LONGTEXT NULL,
+				updated_by VARCHAR(255) NOT NULL DEFAULT '',
+				updated_at DATETIME NOT NULL DEFAULT '1970-01-01 00:00:00',
+				PRIMARY KEY  (week)
+			) {$charset};"
+		);
+
+		update_option( self::DB_VERSION_OPTION, self::DB_VERSION );
 	}
 
 	// --- timesheets ---------------------------------------------------------
@@ -197,6 +229,114 @@ class TTCC_Zmanim_Storage {
 		$row['overrides']      = self::decode_json( $row['overrides'], array() );
 		$row['export_history'] = self::decode_json( $row['export_history'], array() );
 		return $row;
+	}
+
+	// --- generator week edits -------------------------------------------------
+	// Kept apart from the timesheets archive on purpose: these come from the
+	// front-end page, which may be open to anyone, and only that page reads them.
+
+	/** How many earlier versions of a week are kept. */
+	const WEEK_HISTORY = 10;
+
+	/** Saved edits for each of $weeks (Sunday ISO dates): week => record. */
+	public static function get_week_edits( $weeks ) {
+		global $wpdb;
+		if ( ! $weeks ) {
+			return array();
+		}
+		$in   = implode( ',', array_fill( 0, count( $weeks ), '%s' ) );
+		$rows = $wpdb->get_results(
+			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- placeholders built above.
+			$wpdb->prepare( 'SELECT * FROM ' . self::week_edits_table() . " WHERE week IN ({$in})", $weeks ),
+			ARRAY_A
+		);
+		$out = array();
+		foreach ( $rows ?: array() as $row ) {
+			$rec                 = self::decode_week( $row );
+			$out[ $rec['week'] ] = $rec;
+		}
+		return $out;
+	}
+
+	/** Weeks that currently have saved edits, most recently saved first. */
+	public static function list_week_edits( $limit = 20 ) {
+		global $wpdb;
+		$rows = $wpdb->get_results(
+			$wpdb->prepare( 'SELECT * FROM ' . self::week_edits_table() . ' ORDER BY updated_at DESC, week DESC LIMIT %d', $limit * 2 ),
+			ARRAY_A
+		);
+		$out = array();
+		foreach ( $rows ?: array() as $row ) {
+			$rec = self::decode_week( $row );
+			if ( $rec['edits']['lines'] || $rec['edits']['notes'] ) {
+				$out[] = $rec;
+			}
+		}
+		return array_slice( $out, 0, $limit );
+	}
+
+	/**
+	 * Read-modify-write one week. $change receives the current edits and returns
+	 * the new ones. The write only lands if nobody saved in between (rev guard);
+	 * otherwise it is retried on top of their version, so two people saving
+	 * different lines of one week both keep their change.
+	 * Returns the stored record, or null if it could not be written.
+	 */
+	public static function update_week_edits( $week, $change, $by ) {
+		global $wpdb;
+		$table = self::week_edits_table();
+		for ( $try = 0; $try < 5; $try++ ) {
+			$found = self::get_week_edits( array( $week ) );
+			$cur   = isset( $found[ $week ] ) ? $found[ $week ] : null;
+			$base  = $cur ? $cur['edits'] : array( 'lines' => array(), 'notes' => array() );
+			$next  = call_user_func( $change, $base );
+			if ( $cur && wp_json_encode( $next ) === wp_json_encode( $base ) ) {
+				return $cur;
+			}
+			$history = $cur ? $cur['history'] : array();
+			if ( $cur ) {
+				array_unshift( $history, array(
+					'rev'   => $cur['rev'],
+					'at'    => $cur['updated_at'],
+					'by'    => $cur['updated_by'],
+					'edits' => $base,
+				) );
+			}
+			$row = array(
+				'rev'        => $cur ? $cur['rev'] + 1 : 1,
+				'edits'      => wp_json_encode( $next ),
+				'history'    => wp_json_encode( array_slice( $history, 0, self::WEEK_HISTORY ) ),
+				'updated_by' => (string) $by,
+				'updated_at' => current_time( 'mysql' ),
+			);
+			if ( $cur ) {
+				$done = $wpdb->update( $table, $row, array( 'week' => $week, 'rev' => $cur['rev'] ) );
+			} else {
+				$quiet = $wpdb->suppress_errors( true );  // a duplicate key just means "retry".
+				$done  = $wpdb->insert( $table, array( 'week' => $week ) + $row );
+				$wpdb->suppress_errors( $quiet );
+			}
+			if ( $done ) {
+				$found = self::get_week_edits( array( $week ) );
+				return isset( $found[ $week ] ) ? $found[ $week ] : null;
+			}
+		}
+		return null;
+	}
+
+	private static function decode_week( $row ) {
+		$edits = self::decode_json( $row['edits'], array() );
+		return array(
+			'week'       => substr( (string) $row['week'], 0, 10 ),
+			'rev'        => (int) $row['rev'],
+			'edits'      => array(
+				'lines' => ( isset( $edits['lines'] ) && is_array( $edits['lines'] ) ) ? $edits['lines'] : array(),
+				'notes' => ( isset( $edits['notes'] ) && is_array( $edits['notes'] ) ) ? $edits['notes'] : array(),
+			),
+			'history'    => self::decode_json( $row['history'], array() ),
+			'updated_by' => (string) $row['updated_by'],
+			'updated_at' => (string) $row['updated_at'],
+		);
 	}
 
 	// --- profile sets -------------------------------------------------------

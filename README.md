@@ -125,7 +125,8 @@ See `WARPLAN.md` for the full plan and phase gates.
   - the front-end clergy generator, `[ttcc_generator]` — pick week(s), Classic or
     Modern, adjust times and add lines, then export a PDF, a 1:1 WhatsApp image
     (the sheet laid out on a square page, house layout unchanged), a 3:4 image or
-    the WhatsApp text. No styling controls and no writes to the archive;
+    the WhatsApp text. Edits can be saved per week for the next person. No
+    styling controls and no writes to the archive;
   - the read-only `[ttcc_week]` / `[ttcc_browse]` / `[ttcc_shabbos]` embeds and
     the piSignage screens.
 

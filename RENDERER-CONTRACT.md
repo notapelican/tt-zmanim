@@ -181,6 +181,12 @@ the data — a renderer never needs the overrides dict. For reference:
 `{"<rule_id>": {"time": "19:15"}}` edits, `{"<rule_id>": {"suppress": true}}`
 removes, `{"add:<id>": {<full LINE>}}` inserts (appears with
 `source: "manual"`). Edited lines keep `source: "override"` and their `bound`.
+`{"<rule_id>": {"day_spec": "Mon., Wed.–Fri."}}` changes the days a weekday line
+covers (alone or with `time`), in the printed day-range wording.
+
+The service's `/generate` adds `calculated` to each block that line edits touch:
+that block's full `entries` before the edits. It is for editors (revert, hidden
+lines); renderers ignore it.
 
 One key is not a line: `{"week:<sunday ISO>|school_holidays": {"days": ["Mon.",
 "Fri."]}}` marks that week's school-holiday days (printed abbreviations or ISO

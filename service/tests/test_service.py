@@ -121,7 +121,7 @@ def test_render_modern_theme_sanitized():
         "base": "99999",
     })
     assert "<script>" not in html
-    assert "display:none" not in html
+    assert "body{display:none" not in html and "red;}" not in html
 
 
 def test_render_modern_webfonts():
@@ -154,6 +154,63 @@ def test_render_whatsapp():
     # astronomical zmanim are omitted from the broadcast
     for dropped in ("Mi'sheyakir", "Netz Hachamah", "Plag Hamincha", "Tzeis hachochavim"):
         assert dropped not in text, dropped
+
+
+def test_whatsapp_names_the_two_minyanim():
+    r = client.post(
+        "/render/whatsapp", json={"start": "2026-12-27", "end": "2027-01-02"}, headers=AUTH
+    )
+    lines = r.json()["text"].split("\n")
+    early, regular = lines.index("*Early minyan*"), lines.index("*Regular minyan*")
+    candles = [i for i, l in enumerate(lines) if "Candle lighting" in l]
+    assert early < candles[0] < regular < candles[1], lines
+
+
+def _lines(doc, bi=0, label="Shacharis"):
+    return [(e["day_spec"], e["time"]) for e in doc["blocks"][bi]["entries"]
+            if e["label"] == label]
+
+
+def test_day_range_edits_and_calculated_lines():
+    """An edit may change the days a line covers; the block then also carries
+    its unedited lines, so an editor can reopen it."""
+    wk = "week:2026-12-27|"
+    body = {"start": "2026-12-27", "end": "2027-01-09", "overrides": {
+        wk + "shacharis_wk_1": {"day_spec": "Wed. & Thurs."},
+        wk + "shacharis_wk_2": {"suppress": True},
+        wk + "school_holidays": {"days": ["Wed."]}}}
+    doc = client.post("/generate", json=body, headers=AUTH).json()
+    assert ("Wed. & Thurs.", "06:15") in _lines(doc)
+    was = [(e["day_spec"], e["time"]) for e in doc["blocks"][0]["calculated"]
+           if e["label"] == "Shacharis"]
+    assert ("Tues.–Thurs.", "06:15") in was and ("Tues.–Thurs.", "07:30") in was
+    assert ("Wed.", "09:15") in was                 # a setting, not a line edit
+    assert "calculated" not in doc["blocks"][1]     # untouched week
+    # A setting alone is not an edit.
+    body["overrides"] = {wk + "school_holidays": {"days": ["Wed."]}}
+    doc = client.post("/generate", json=body, headers=AUTH).json()
+    assert "calculated" not in doc["blocks"][0]
+
+
+def test_day_range_edit_keeps_an_erev_days_own_shacharis():
+    """Erev Yom Kippur 5787 is a Sunday with its own block. Its Shacharis comes
+    from the weekday range, so an edit to that range's days must not lose it —
+    and an edit made on the day's own block must take effect."""
+    def build(ov):
+        doc = generate(date(2026, 9, 20), date(2026, 9, 26), overrides=ov)
+        day = next(b for b in doc["blocks"]
+                   if b["type"] == "day" and b["date"] == "2026-09-20")
+        return doc["blocks"][0], day
+    week, day = build({})
+    moved = [e for e in day["entries"] if e["label"] == "Shacharis"]
+    assert moved
+    rid = moved[0]["rule_id"]
+    week2, day2 = build({f"week:2026-09-20|{rid}": {"day_spec": "Wed.", "time": "10:00"}})
+    assert day2 == day
+    assert ("Wed.", "10:00") in [(e["day_spec"], e["time"]) for e in week2["entries"]]
+    assert "_erev" not in json.dumps(week2)
+    _, day3 = build({f"day:2026-09-20|{rid}": {"time": "08:05"}})
+    assert [e["time"] for e in day3["entries"] if e["rule_id"] == rid] == ["08:05"]
 
 
 def test_highlights_parity():

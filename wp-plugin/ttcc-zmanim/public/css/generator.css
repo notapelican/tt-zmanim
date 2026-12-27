@@ -318,7 +318,7 @@
 	   preview instead: the whole card fits a laptop window, and the controls
 	   stay in view while you look at the sheet. */
 	.ttcc-gen .tg-body { grid-template-columns: minmax(250px, 310px) 1fr; }
-	.ttcc-gen.is-editing .tg-body { grid-template-columns: minmax(330px, 440px) 1fr; }
+	.ttcc-gen.is-editing .tg-body { grid-template-columns: min(440px, 55%) minmax(0, 1fr); }
 
 	.ttcc-gen .tg-side {
 		display: flex;
@@ -350,6 +350,7 @@
 	.ttcc-gen .tg-side .tg-actions { gap: 8px; background: none; }
 	.ttcc-gen .tg-side .tg-actions .tg-spacer { display: none; }
 	.ttcc-gen .tg-side .tg-actions button { width: 100%; }
+	.ttcc-gen .tg-side .tg-weekpick .tg-step { flex: none; }
 	.ttcc-gen .tg-side .tg-seg { width: 100%; }
 	.ttcc-gen .tg-side .tg-seg button { flex: 1 1 0; min-width: 0; }
 	.ttcc-gen .tg-side .tg-weekpick input[type="date"] { flex: 1; min-width: 0; }
@@ -370,9 +371,6 @@
 }
 
 .ttcc-gen .tg-editor-head {
-	position: sticky;
-	top: 0;
-	z-index: 2;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -414,6 +412,75 @@
 	background: var(--tg-surface);
 }
 .ttcc-gen .tg-add-btn:hover:not(:disabled) { border-color: var(--tg-flame); background: var(--tg-raised); }
+
+/* Saved / unsaved state: stays in reach at the top of the controls. */
+.ttcc-gen .tg-savebar {
+	position: sticky;
+	top: 0;
+	z-index: 3;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 9px 18px;
+	font-size: 13px;
+	color: var(--tg-ink-soft);
+	background: var(--tg-raised);
+	border-bottom: 1px solid var(--tg-line);
+}
+.ttcc-gen .tg-savebar.is-dirty { color: var(--tg-ink); font-weight: 600; box-shadow: inset 3px 0 0 var(--tg-flame); }
+.ttcc-gen .tg-save-state { flex: 1 1 auto; min-width: 0; }
+.ttcc-gen .tg-savebar .tg-primary { padding: 6px 14px; min-height: 34px; font-size: 13.5px; }
+.ttcc-gen .tg-savebar .tg-mini { min-height: 34px; }
+
+.ttcc-gen .tg-field-hint { font-size: 12.5px; color: var(--tg-ink-soft); min-height: 1.45em; }
+
+/* Weeks with saved changes */
+.ttcc-gen .tg-saved-list { display: grid; gap: 6px; padding: 12px 18px; border-bottom: 1px solid var(--tg-line-soft); }
+.ttcc-gen .tg-saved-week { display: block; width: 100%; text-align: left; white-space: normal; padding: 8px 12px; }
+.ttcc-gen .tg-saved-week b { display: block; font-size: 14px; }
+.ttcc-gen .tg-saved-week span,
+.ttcc-gen .tg-saved-none { margin: 0; font-size: 12.5px; font-weight: 400; color: var(--tg-ink-soft); }
+.ttcc-gen .tg-versions { width: 100%; margin: 8px 0 0; min-height: 34px; padding: 5px 9px; font-size: 13px; }
+
+/* A tefilla by day: rows of days that share the same times. */
+.ttcc-gen .tg-days { padding: 8px 0 10px; border-bottom: 1px solid var(--tg-line-soft); }
+.ttcc-gen .tg-days-head { display: flex; align-items: center; gap: 6px; min-height: 30px; }
+.ttcc-gen .tg-days-label { font-size: 14px; font-weight: 700; }
+.ttcc-gen .tg-days-head .tg-mini { margin-left: auto; }
+.ttcc-gen .tg-days-hint { font-size: 12.5px; color: var(--tg-ink-soft); margin: 2px 0; }
+.ttcc-gen .tg-days-row { padding: 7px 0; }
+.ttcc-gen .tg-days-row + .tg-days-row { border-top: 1px dashed var(--tg-line); }
+.ttcc-gen .tg-chips,
+.ttcc-gen .tg-times { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ttcc-gen .tg-times { margin-top: 6px; }
+.ttcc-gen .tg-chip {
+	font-size: 13px;
+	padding: 4px 9px;
+	min-height: 32px;
+	border-radius: 999px;
+	background: var(--tg-raised);
+}
+.ttcc-gen .tg-chip:disabled { opacity: 1; cursor: default; }
+.ttcc-gen .tg-days-time { display: inline-flex; align-items: center; }
+.ttcc-gen .tg-days-time input[type="time"] {
+	width: 122px;
+	min-height: 38px;
+	padding: 7px 8px;
+	border-radius: var(--tg-radius-sm) 0 0 var(--tg-radius-sm);
+	font-variant-numeric: tabular-nums;
+}
+.ttcc-gen .tg-x {
+	min-height: 38px;
+	min-width: 32px;
+	padding: 0;
+	margin-left: -1px;
+	font-size: 17px;
+	line-height: 1;
+	color: var(--tg-ink-soft);
+	border-radius: 0 var(--tg-radius-sm) var(--tg-radius-sm) 0;
+}
+.ttcc-gen .tg-days-none { font-size: 13px; color: var(--tg-ink-soft); }
+.ttcc-gen .tg-add-time { min-height: 38px; }
 
 /* School holidays: which weekdays of this block get the 9:15am Shacharis. */
 .ttcc-gen .tg-school {

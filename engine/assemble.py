@@ -769,6 +769,7 @@ def assemble_week(sunday: date, *, engine: ZmanimEngine | None = None,
         if l["section"] == SECTION_TITLES[EREV_SHABBOS]:
             l["section"] = es_title
 
+    entries = _keep_erev_days(entries, scoped, week_days)
     entries = apply_overrides(entries, scoped)
 
     parsha = luach.week_parsha(shabbos)
@@ -1045,7 +1046,40 @@ def apply_day_block(d, h, labels, entries, overrides):
     }
 
 
-def _rehome_weekday_lines(week_block: dict, day_blocks: list[dict]) -> None:
+def _has_own_erev_block(d: date) -> bool:
+    """A chol day that generate() gives a block of its own: any erev Yom Tov,
+    less the Friday that the week's Erev Shabbos section already covers."""
+    if _is_yom_tov(d) or not _is_yom_tov(d + timedelta(days=1)):
+        return False
+    return d.weekday() != 4 or _is_erev_yom_kippur(d)
+
+
+def _keep_erev_days(entries: list[dict], scoped: dict[str, dict],
+                    week_days: list[date]) -> list[dict]:
+    """Shield a named erev day from an edit to the week's day RANGES.
+
+    An override carrying `day_spec` says which days of the printed weekday
+    range a time applies to. Erev Yom Kippur / Erev Pesach is not in that
+    printed range — its lines are moved into its own block afterwards, by
+    _rehome_weekday_lines — so the editor never lists it, and taking the edit
+    literally would silently lose that day's Shacharis. The line is split: the
+    erev day keeps its calculated copy, the edit applies to the rest."""
+    erev = [d for d in week_days if _has_own_erev_block(d)]
+    if not erev:
+        return entries
+    out: list[dict] = []
+    for e in entries:
+        ov = scoped.get(e.get("rule_id", "")) or {}
+        if "day_spec" in ov and not ov.get("suppress"):
+            mine = [d for d in erev if day_spec_includes(e.get("day_spec"), d)]
+            if mine:
+                out.append(dict(e, day_spec=format_day_spec(mine), _erev=True))
+        out.append(e)
+    return out
+
+
+def _rehome_weekday_lines(week_block: dict, day_blocks: list[dict],
+                          overrides: dict[str, dict] | None = None) -> None:
     """Move a named day's weekday lines into that day's own block.
 
     A chol day that carries its own block — Erev Yom Kippur, Erev Pesach — is
@@ -1090,7 +1124,13 @@ def _rehome_weekday_lines(week_block: dict, day_blocks: list[dict]) -> None:
                 continue
 
             if not _overridden_by_day_block(line, day_block["entries"]):
-                moved.append(dict(line, day_spec=None, date=d.isoformat()))
+                # The day block's own overrides were applied before this line
+                # arrived in it, so an edit made there is applied here.
+                own = {k.split("|", 1)[1]: v for k, v in (overrides or {}).items()
+                       if k.startswith(f"day:{d.isoformat()}|")
+                       and not k.split("|", 1)[1].startswith("add:")}
+                moved += apply_overrides(
+                    [dict(line, day_spec=None, date=d.isoformat())], own)
 
             # Either way the day leaves the range: it is spoken for by its own
             # block now, whether by the line just moved there or by one that
@@ -1172,7 +1212,7 @@ def generate(start: date, end: date, *, engine: ZmanimEngine | None = None,
                 day_block = assemble_day(d, engine=engine, overrides=overrides)
                 blocks.append(day_block)
                 week_day_blocks.append(day_block)
-        _rehome_weekday_lines(week_block, week_day_blocks)
+        _rehome_weekday_lines(week_block, week_day_blocks, overrides)
         sunday += timedelta(days=7)
     return {"format": "weekly", "start": start.isoformat(), "end": end.isoformat(),
             "blocks": blocks}

@@ -39,6 +39,7 @@ class TTCC_Zmanim_Plugin {
 		// Flush rewrites once per plugin version so rules added in an update
 		// (e.g. the /shabbos signage variant) work without a re-activation.
 		add_action( 'init', array( __CLASS__, 'maybe_flush_rewrites' ), 20 );
+		add_action( 'init', array( 'TTCC_Zmanim_Storage', 'maybe_upgrade' ), 5 );
 	}
 
 	public static function maybe_flush_rewrites() {

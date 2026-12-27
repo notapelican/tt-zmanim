@@ -21,6 +21,14 @@ computes or re-rounds a time. See the plan record and `../../WARPLAN.md` §4.
   the sheet's line edits under the reserved id `week:<sunday>|school_holidays`,
   so a saved week carries its setting to the public pages and to anyone who
   opens that week in the generator.
+- **Clergy generator edits (0.11.0)**: `[ttcc_generator]` can save. Edits are
+  kept per week (table `ttcc_week_edits`, with the 10 previous versions), and
+  whoever opens that week starts from them. They show on the generator page only,
+  not on the public week pages or screens. Whoever may use the page may save:
+  restrict it under Settings if the page is public. Weekday tefillos are edited
+  by day (`public/js/day-times.js`, tests in `wp-plugin/tests/`), and
+  Regular / Holiday switches every week on the sheet at once. Needs a sheet
+  service that knows `day_spec` overrides: deploy the service first.
 - **Design + style presets**: per-sheet layout (classic / modern), per-type
   fonts, sizes and justification (header / subheader / content), logo + logo
   size (modern). Save a design as a named **preset**, apply it to any sheet, and

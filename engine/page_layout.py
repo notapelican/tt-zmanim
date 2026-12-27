@@ -262,6 +262,9 @@ FIT_JS = """
     var go = function () { pending = 0; fitAll(); };
     if (window.requestAnimationFrame) { requestAnimationFrame(go); } else { setTimeout(go, 0); }
   }
+  // For a host page that swaps one .page of a live preview instead of reloading
+  // the whole document (the generator's editor): re-run the same fit.
+  window.ttccFit = fitAll;
   window.addEventListener('resize', onViewportResize);
   if (window.ResizeObserver) {
     try { new ResizeObserver(onViewportResize).observe(document.documentElement); }

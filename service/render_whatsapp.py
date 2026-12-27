@@ -77,7 +77,7 @@ def _week_message(block: dict) -> str:
     shab: list[tuple[str, str]] = []
     fasts: list[str] = []
     notices: list[str] = []
-    shared_mincha = False
+    two_minyanim = any(it[0] == "bar" and it[1] == EARLY_ES for it in items)
     cat = None
     for it in items:
         kind = it[0]
@@ -94,7 +94,6 @@ def _week_message(block: dict) -> str:
             # its name ("Erev Shabbos Mincha"); under the Erev Shabbos heading
             # only the tefilla is left to say.
             cat = "erev"
-            shared_mincha = True
             erev.append((f"{it[1].split(' ')[-1]} {it[2]}".strip(), it[3]))
             continue
         if kind == "note":
@@ -109,12 +108,14 @@ def _week_message(block: dict) -> str:
                 cat = "shab"
             else:
                 cat = "erev"           # candle lighting / early minyan sections
-                if shared_mincha:
-                    # Erev Shabbos Chanukah: both minyanim carry a sentence
-                    # about lighting, and flattened into one list they cannot
-                    # be told apart without saying which is which.
-                    erev.append((None, "_Early minyan_" if text == EARLY_ES
-                                 else "_Regular minyan_"))
+                if two_minyanim:
+                    # Both minyanim have their own "Candle lighting" and
+                    # "Mincha"; flattened into one list they cannot be told
+                    # apart without saying which is which.
+                    if erev:
+                        erev.append((None, ""))
+                    erev.append((None, "*Early minyan*" if text == EARLY_ES
+                                 else "*Regular minyan*"))
             continue
         if kind == "subhead":
             if it[1] == KEY_TIMES:

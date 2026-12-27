@@ -526,11 +526,14 @@ def check_rendering(sc: Score):
            and "🌇 Mincha (This is the only Mincha) 6:23pm" in wa
            and "🕎 Mincha and Chanukah candles in shule" in wa
            and "🕯️🕯️ Candle lighting 7:41pm" in wa
-           and "_Early minyan_" in wa and "_Regular minyan_" in wa,
+           and "*Early minyan*" in wa and "*Regular minyan*" in wa,
            "WhatsApp text for a Chanukah week")
     plain_wa = render_whatsapp(generate(date(2026, 11, 15), date(2026, 11, 21), engine=ENGINE))
-    sc.add(g, "_Early minyan_" not in plain_wa and "🕎" not in plain_wa,
-           "WhatsApp text changed for an ordinary week")
+    # Two minyanim are always told apart, Chanukah or not; one needs no name.
+    sc.add(g, "*Early minyan*" in plain_wa and "*Regular minyan*" in plain_wa
+           and "🕎" not in plain_wa, "WhatsApp text for an early-minyan week")
+    winter_wa = render_whatsapp(generate(date(2026, 7, 12), date(2026, 7, 18), engine=ENGINE))
+    sc.add(g, "minyan*" not in winter_wa, "WhatsApp text for a one-minyan week")
 
 
 def main() -> int:

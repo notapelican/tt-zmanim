@@ -73,7 +73,7 @@ zip/upload. Cutting a release is a tag push; see `RELEASING.md`.
 Put `[ttcc_generator]` on a normal page and any clergy member can produce a
 sheet themselves — no wp-admin login, no styling decisions:
 
-1. Pick the week beginning (Sunday) and how many weeks (1–4).
+1. Pick the week beginning (Sunday) and how many weeks (1–6).
 2. **Classic** or **Modern** — that is the only styling choice. Everything else
    (fonts, sizes, logo, colours) comes from the house design: the default style
    preset if one is saved, otherwise `Settings → Modern layout defaults`.
@@ -82,6 +82,15 @@ sheet themselves — no wp-admin login, no styling decisions:
    change a minyan time, hide a line (it moves to "Hidden lines" so it can come
    back), add a line — with or without a time — and add or hide notes.
    Astronomical times stay read-only.
+   - **By day**: weekday Shacharis, Mincha and Maariv are listed by day. Change a
+     time where it is, or tap a day (say Tues.) to give it its own times.
+   - **Regular / Holiday** above the sheet adds or removes the 9:15am Shacharis,
+     Mon.–Fri., for every week on the sheet.
+   - **Save changes** keeps the edits for whoever opens that week next.
+     **Open a saved week** lists them, and **Earlier versions** under a week's
+     heading brings back one of its last 10 versions. Until you save, changes are
+     yours alone, but your downloads do include them. Saved changes stay on this
+     page: they do not alter the website or the screens.
 4. Above the preview, **Sheet / Square 1:1 / Tall 3:4** switches what is on
    screen. The two image views show the *actual rendered PNG* the download
    gives, so a sheet can be checked in its share shape before it goes out.

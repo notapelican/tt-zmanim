@@ -13,9 +13,21 @@
  *
  * Override keys are block-scoped ("week:<sunday>|<rule_id>"), so edits survive a
  * change of range — an edit only ever applies to its own week.
+ *
+ * Saving is per week and shared: whoever opens a week starts from its saved
+ * edits. state.overrides is what is on screen, state.saved what the server holds,
+ * and the difference between them (changes()) is all that a save sends.
+ *
+ * An edit redoes only what it touched: its block in the editor, its page in the
+ * preview. The share images take the service a real render each, so while the
+ * editor is open the preview is the live sheet and none are requested.
  */
 ( function () {
 	'use strict';
+
+	var D = window.TTCCDayTimes;
+	var FRESH_MS = 60000;          // how long a loaded week is trusted before asking again
+	var KEEP = 12;                 // previews / share images held for going back and forth
 
 	var PAGE_W = 794;              // A4 width at 96dpi; the sheet HTML is fixed-width.
 	var FIT_MIN = 260, FIT_MAX = 900;
@@ -64,6 +76,22 @@
 		d.setDate( d.getDate() - d.getDay() );
 		return isoOf( d );
 	}
+	function sundayOf( iso ) {
+		return addDays( iso, -new Date( iso + 'T00:00:00' ).getDay() );
+	}
+	/** The week an override key belongs to: "day:2026-09-20|x" -> its Sunday. */
+	function keyWeek( key ) {
+		var at = key.indexOf( ':' ) + 1;
+		return sundayOf( key.slice( at, at + 10 ) );
+	}
+	/** JSON with sorted keys, so two edits compare by content. */
+	function stable( v ) {
+		if ( ! v || 'object' !== typeof v ) { return JSON.stringify( undefined === v ? null : v ); }
+		if ( Array.isArray( v ) ) { return '[' + v.map( stable ).join() + ']'; }
+		return '{' + Object.keys( v ).sort().map( function ( k ) {
+			return JSON.stringify( k ) + ':' + stable( v[ k ] );
+		} ).join() + '}';
+	}
 	/** "2026-08-02" -> "2 Aug 2026" (locale-formatted where available). */
 	function prettyDate( iso ) {
 		var d = new Date( iso + 'T00:00:00' );
@@ -84,11 +112,20 @@
 			overrides: { lines: {}, notes: {} },
 			originalNotes: {},   // blockKey -> notes as the engine calculated them
 			hiddenLines: {},     // override key -> the entry that was hidden (so it can come back)
+			calculated: {},      // blockKey -> its lines before any edit
+			schoolBase: {},      // blockKey -> school-holiday days before any edit
+			apart: {},           // "blockKey|label" -> days given their own row
+			saved: {},           // Sunday -> { rec: saved record or null, at: when loaded }
+			saving: false,
+			previews: {},        // payload -> { data, at }
+			html: '',            // the document now in the preview iframe
+			htmlReady: false,
+			viewBefore: '',      // the view to go back to when the editor closes
 			doc: null,
 			busy: 0,
 			editing: false,
 			view: DEFAULT_VIEW,  // 'sheet' | 'square' | 'portrait'
-			images: {},          // cache key -> object URL of a rendered share image
+			images: {},          // cache key -> { url, at } of a rendered share image
 			zoom: { mode: 'fit', scale: 1 }
 		};
 
@@ -103,6 +140,13 @@
 			editorBody: q( '[data-role="editor-body"]' ),
 			editToggle: q( '[data-role="edit-toggle"]' ),
 			reset: q( '[data-role="reset"]' ),
+			savebar: q( '[data-role="savebar"]' ),
+			saveState: q( '[data-role="save-state"]' ),
+			save: q( '[data-role="save"]' ),
+			discard: q( '[data-role="discard"]' ),
+			savedToggle: q( '[data-role="saved-toggle"]' ),
+			savedList: q( '[data-role="saved-list"]' ),
+			scheduleHint: q( '[data-role="schedule-hint"]' ),
 			frame: q( '[data-role="frame"]' ),
 			preview: q( '[data-role="preview"]' ),
 			image: q( '[data-role="image"]' ),
@@ -146,7 +190,7 @@
 		 * an empty edit set is the same as no edit, and sending one would defeat
 		 * the server's cache of unedited sheets.
 		 */
-		function payload() {
+		function noteEdits() {
 			var notes = {};
 			Object.keys( state.overrides.notes ).forEach( function ( key ) {
 				var e = state.overrides.notes[ key ];
@@ -155,13 +199,221 @@
 					notes[ key ] = { removed: e.removed || [], added: added };
 				}
 			} );
+			return notes;
+		}
+
+		function onlyWeeks( map, weeks ) {
+			var out = {};
+			Object.keys( map ).forEach( function ( key ) {
+				if ( -1 !== weeks.indexOf( keyWeek( key ) ) ) { out[ key ] = map[ key ]; }
+			} );
+			return out;
+		}
+
+		/** The Sundays of the weeks on the sheet. */
+		function rangeWeeks() {
+			var out = [], week = sundayOf( state.start ), i;
+			for ( i = 0; i < state.weeks; i++ ) { out.push( addDays( week, i * 7 ) ); }
+			return out;
+		}
+
+		/**
+		 * What to send. `known` lists the weeks whose edits this page already holds;
+		 * the server starts any other week from its saved edits and returns them.
+		 * A week loaded a while ago with nothing unsaved is asked for again, so a
+		 * colleague's save shows up — except for an export, which must be exactly
+		 * what is on screen (`asShown`).
+		 */
+		function payload( asShown ) {
+			var known = rangeWeeks().filter( function ( week ) {
+				var s = state.saved[ week ];
+				return s && ( asShown || Date.now() - s.at < FRESH_MS || dirtyWeeks()[ week ] );
+			} );
 			return {
 				start: state.start,
 				weeks: state.weeks,
 				template: state.template,
 				layout: state.layout,
-				overrides: { lines: state.overrides.lines, notes: notes }
+				known: known,
+				overrides: {
+					lines: onlyWeeks( state.overrides.lines, known ),
+					notes: onlyWeeks( noteEdits(), known )
+				}
 			};
+		}
+
+		// --- saved weeks ----------------------------------------------------
+
+		/** Unsaved changes: every edit that differs from what is saved, null = undone. */
+		function changes() {
+			var out = { lines: {}, notes: {} };
+			var mine = { lines: state.overrides.lines, notes: noteEdits() };
+			[ 'lines', 'notes' ].forEach( function ( part ) {
+				var held = {};
+				Object.keys( state.saved ).forEach( function ( week ) {
+					var rec = state.saved[ week ].rec;
+					if ( rec ) { Object.assign( held, rec[ part ] ); }
+				} );
+				Object.keys( Object.assign( {}, held, mine[ part ] ) ).forEach( function ( key ) {
+					if ( stable( mine[ part ][ key ] ) !== stable( held[ key ] ) ) {
+						out[ part ][ key ] = mine[ part ][ key ] || null;
+					}
+				} );
+			} );
+			return out;
+		}
+
+		function changeCount( c ) {
+			return Object.keys( c.lines ).length + Object.keys( c.notes ).length;
+		}
+
+		function dirtyWeeks() {
+			var c = changes(), out = {};
+			Object.keys( c.lines ).concat( Object.keys( c.notes ) ).forEach( function ( key ) {
+				out[ keyWeek( key ) ] = true;
+			} );
+			return out;
+		}
+
+		/**
+		 * Take in a week as the server holds it. An edit made here and not saved
+		 * stays; everything else follows the server. `sent` is what a save just
+		 * sent, which counts as saved. Returns true if anything on screen moved.
+		 */
+		function adopt( week, rec, sent ) {
+			var before = state.saved[ week ] && state.saved[ week ].rec;
+			var moved = false;
+			[ 'lines', 'notes' ].forEach( function ( part ) {
+				var mine = ( 'notes' === part ) ? noteEdits() : state.overrides.lines;
+				var was = ( before && before[ part ] ) || {};
+				var now = ( rec && rec[ part ] ) || {};
+				Object.keys( Object.assign( {}, was, now, onlyWeeks( mine, [ week ] ) ) ).forEach( function ( key ) {
+					var here = stable( mine[ key ] );
+					var ours = sent && key in sent[ part ];
+					if ( here !== stable( was[ key ] ) && ! ( ours && here === stable( sent[ part ][ key ] ) ) ) { return; }
+					if ( here === stable( now[ key ] ) ) { return; }
+					moved = true;
+					// A copy: the editor changes these in place.
+					if ( now[ key ] ) { state.overrides[ part ][ key ] = JSON.parse( JSON.stringify( now[ key ] ) ); }
+					else { delete state.overrides[ part ][ key ]; }
+				} );
+			} );
+			state.saved[ week ] = { rec: rec || null, at: Date.now() };
+			return moved;
+		}
+
+		/** "2026-12-27 14:05:09" (site time) -> "27 Dec 2026, 14:05". */
+		function savedLabel( rec ) {
+			var text = cfg.i18n.savedAt.replace( '%s', prettyDate( rec.at.slice( 0, 10 ) ) + ', ' + rec.at.slice( 11, 16 ) );
+			return rec.by ? text + ' ' + cfg.i18n.savedBy.replace( '%s', rec.by ) : text;
+		}
+
+		function syncSave() {
+			var n = changeCount( changes() );
+			var last = null;
+			rangeWeeks().forEach( function ( week ) {
+				var rec = state.saved[ week ] && state.saved[ week ].rec;
+				if ( rec && ( ! last || rec.at > last.at ) ) { last = rec; }
+			} );
+			ui.save.hidden = ui.discard.hidden = ! n;
+			ui.save.disabled = ui.discard.disabled = state.saving;
+			ui.savebar.hidden = ! n && ! last;
+			ui.savebar.classList.toggle( 'is-dirty', n > 0 );
+			ui.saveState.textContent = state.saving ? cfg.i18n.saving
+				: n ? cfg.i18n.unsaved.replace( '%d', n )
+				: last ? savedLabel( last ) : '';
+			ui.reset.hidden = ! hasEdits();
+		}
+
+		function save() {
+			var sent = changes();
+			if ( state.saving || ! changeCount( sent ) ) { return; }
+			state.saving = true;
+			syncSave();
+			api( '/save', { changes: sent } ).then( function ( data ) {
+				var moved = false;
+				Object.keys( data.saved || {} ).forEach( function ( week ) {
+					if ( adopt( week, data.saved[ week ], sent ) ) { moved = true; }
+				} );
+				state.saving = false;
+				clearFail();
+				syncSave();
+				if ( ! ui.savedList.hidden ) { loadSavedList(); }
+				// The sheet on screen is already the saved one, unless somebody
+				// else's changes to the same week came back with it.
+				if ( moved ) { refresh(); } else if ( state.editing ) { buildEditor(); }
+			} ).catch( function ( e ) {
+				state.saving = false;
+				syncSave();
+				fail( ( 429 === e.status ? cfg.i18n.throttled : cfg.i18n.saveFailed ) + ' ' + e.message );
+			} );
+		}
+
+		/** Replace one week's edits outright (discard, an earlier version). */
+		function setWeek( week, edits ) {
+			[ 'lines', 'notes' ].forEach( function ( part ) {
+				Object.keys( onlyWeeks( state.overrides[ part ], [ week ] ) ).forEach( function ( key ) {
+					delete state.overrides[ part ][ key ];
+				} );
+				Object.assign( state.overrides[ part ], JSON.parse( JSON.stringify( ( edits && edits[ part ] ) || {} ) ) );
+			} );
+			Object.keys( state.apart ).forEach( function ( key ) {
+				if ( keyWeek( key ) === week ) { delete state.apart[ key ]; }
+			} );
+		}
+
+		function discard() {
+			if ( ! window.confirm( cfg.i18n.confirmDiscard ) ) { return; }
+			Object.keys( dirtyWeeks() ).forEach( function ( week ) {
+				setWeek( week, state.saved[ week ] && state.saved[ week ].rec );
+			} );
+			edited();
+			refresh();
+		}
+
+		function versionPicker( week, rec ) {
+			var sel = el( 'select', 'tg-versions' );
+			sel.setAttribute( 'aria-label', cfg.i18n.versions );
+			sel.appendChild( el( 'option', '', cfg.i18n.versions ) );
+			rec.versions.forEach( function ( v ) {
+				var o = el( 'option', '', savedLabel( v ) + ' · ' + cfg.i18n.changeCount.replace( '%d', v.count ) );
+				o.value = v.rev;
+				sel.appendChild( o );
+			} );
+			sel.addEventListener( 'change', function () {
+				var rev = parseInt( sel.value, 10 );
+				sel.selectedIndex = 0;
+				if ( ! rev ) { return; }
+				api( '/version', { week: week, rev: rev } ).then( function ( data ) {
+					setWeek( week, data );
+					edited();
+					refresh();
+					say( cfg.i18n.versionLoaded );
+				} ).catch( function ( e ) { fail( cfg.i18n.versionFailed + ' ' + e.message ); } );
+			} );
+			return sel;
+		}
+
+		function loadSavedList() {
+			api( '/saved', {} ).then( function ( data ) {
+				ui.savedList.innerHTML = '';
+				if ( ! data.weeks.length ) {
+					ui.savedList.appendChild( el( 'p', 'tg-saved-none', cfg.i18n.noSaved ) );
+				}
+				data.weeks.forEach( function ( w ) {
+					var b = el( 'button', 'tg-saved-week' );
+					b.type = 'button';
+					b.appendChild( el( 'b', '', prettyDate( w.week ) + ' – ' + prettyDate( addDays( w.week, 6 ) ) ) );
+					b.appendChild( el( 'span', '', cfg.i18n.changeCount.replace( '%d', w.count ) + ' · ' + savedLabel( w ) ) );
+					b.addEventListener( 'click', function () {
+						state.start = w.week;
+						state.weeks = 1;
+						syncControls();
+						refresh();
+					} );
+					ui.savedList.appendChild( b );
+				} );
+			} ).catch( function ( e ) { fail( e.message ); } );
 		}
 
 		function setBusy( on, message ) {
@@ -187,9 +439,17 @@
 			ui.alert.textContent = '';
 		}
 
+		/** Does anything on this sheet differ from the calculated one? */
 		function hasEdits() {
-			if ( Object.keys( state.overrides.lines ).length ) { return true; }
-			return Object.keys( payload().overrides.notes ).length > 0;
+			var weeks = rangeWeeks();
+			return Object.keys( onlyWeeks( state.overrides.lines, weeks ) ).length > 0 ||
+				Object.keys( onlyWeeks( noteEdits(), weeks ) ).length > 0;
+		}
+
+		/** After any change to the edits: the live sheet, not a stale picture. */
+		function edited() {
+			if ( state.editing && 'sheet' !== state.view ) { setView( 'sheet' ); }
+			syncSave();
 		}
 
 		// --- range ----------------------------------------------------------
@@ -237,7 +497,8 @@
 			} );
 			ui.editToggle.setAttribute( 'aria-expanded', String( state.editing ) );
 			ui.editToggle.textContent = state.editing ? cfg.i18n.hideEditor : cfg.i18n.showEditor;
-			ui.reset.hidden = ! hasEdits();
+			syncSchedule();
+			syncSave();
 			updateSummary();
 		}
 
@@ -461,9 +722,44 @@
 			} )();
 		}
 
+		/**
+		 * Replace only the pages that changed. Reloading the document for every
+		 * edit blanks the preview and re-fetches its fonts; when the new sheet has
+		 * the same shell and number of pages, the changed ones are swapped in and
+		 * the sheet's own fit pass is run again. Returns false if it has to reload.
+		 */
+		function patchHtml( html ) {
+			var doc = frameDoc(), win = ui.preview.contentWindow;
+			if ( ! state.htmlReady || ! doc || ! win || 'function' !== typeof win.ttccFit ) { return false; }
+			var parser = new DOMParser();
+			var was = parser.parseFromString( state.html, 'text/html' );
+			var now = parser.parseFromString( html, 'text/html' );
+			var a = was.querySelectorAll( '.page' ), b = now.querySelectorAll( '.page' );
+			var live = doc.querySelectorAll( '.page' );
+			if ( ! b.length || a.length !== b.length || live.length !== b.length ) { return false; }
+			var swap = [], i;
+			for ( i = 0; i < b.length; i++ ) {
+				if ( a[ i ].outerHTML !== b[ i ].outerHTML ) { swap.push( [ live[ i ], doc.importNode( b[ i ], true ) ] ); }
+				a[ i ].textContent = b[ i ].textContent = '';
+			}
+			if ( was.documentElement.outerHTML !== now.documentElement.outerHTML ) { return false; }
+			swap.forEach( function ( pair ) { pair[0].parentNode.replaceChild( pair[1], pair[0] ); } );
+			if ( swap.length ) { win.ttccFit(); }
+			return true;
+		}
+
 		function showHtml( html ) {
+			if ( html === state.html ) { return; }
+			var patched = patchHtml( html );
+			state.html = html;
+			if ( patched ) {
+				fit();
+				return;
+			}
+			state.htmlReady = false;
 			ui.preview.setAttribute( 'scrolling', 'no' );
 			ui.preview.onload = function () {
+				state.htmlReady = true;
 				decorate();
 				fit();
 				updatePagesNote();
@@ -476,16 +772,25 @@
 		// "Sheet" previews the printed page in an iframe; the other two show the
 		// ACTUAL rendered PNG the download would give, fetched through the same
 		// export handler — so what is on screen is what gets sent. Renders are
-		// cached per sheet+shape for the session, and dropped whenever the sheet
-		// changes, so switching back and forth costs nothing.
+		// cached per sheet+shape (the key is everything that shapes the picture), so
+		// switching back and forth costs nothing.
 
-		function imageKey( variant ) { return variant + '|' + JSON.stringify( payload() ); }
+		function imageKey( variant ) { return variant + '|' + stable( payload( true ) ); }
 
-		function dropImages() {
-			Object.keys( state.images ).forEach( function ( key ) {
-				try { URL.revokeObjectURL( state.images[ key ] ); } catch ( e ) { /* already gone */ }
+		/** Keep the newest KEEP entries of a cache, none older than `ttl`. */
+		function prune( cache, ttl, drop ) {
+			Object.keys( cache ).sort( function ( a, b ) { return cache[ b ].at - cache[ a ].at; } )
+				.forEach( function ( key, i ) {
+					if ( i < KEEP && Date.now() - cache[ key ].at < ttl ) { return; }
+					if ( drop ) { drop( cache[ key ] ); }
+					delete cache[ key ];
+				} );
+		}
+
+		function pruneImages() {
+			prune( state.images, 10 * FRESH_MS, function ( im ) {
+				if ( ui.image.getAttribute( 'src' ) !== im.url ) { URL.revokeObjectURL( im.url ); }
 			} );
-			state.images = {};
 		}
 
 		/** wp_die() answers with an HTML page; show its words, not its markup. */
@@ -495,6 +800,7 @@
 		}
 
 		function exportFields( kind, variant, inline ) {
+			var body = payload( true );
 			var fields = {
 				action: cfg.exportAction,
 				kind: kind,
@@ -503,7 +809,8 @@
 				weeks: String( state.weeks ),
 				template: state.template,
 				layout: state.layout,
-				overrides: JSON.stringify( payload().overrides )
+				known: JSON.stringify( body.known ),
+				overrides: JSON.stringify( body.overrides )
 			};
 			if ( inline ) { fields.inline = '1'; }
 			if ( cfg.exportNonce ) { fields._wpnonce = cfg.exportNonce; }
@@ -511,9 +818,10 @@
 		}
 
 		function showImage( variant ) {
+			pruneImages();
 			var key = imageKey( variant );
 			if ( state.images[ key ] ) {
-				ui.image.src = state.images[ key ];
+				ui.image.src = state.images[ key ].url;
 				ui.image.hidden = false;
 				fit();
 				return;
@@ -537,15 +845,17 @@
 				} )
 				.then( function ( blob ) {
 					setBusy( false );
-					if ( state.view !== variant ) { return; }   // switched away meanwhile
-					state.images[ key ] = URL.createObjectURL( blob );
-					ui.image.src = state.images[ key ];
+					state.images[ key ] = { url: URL.createObjectURL( blob ), at: Date.now() };
+					// Switched away, or the sheet moved on, meanwhile.
+					if ( state.view !== variant || key !== imageKey( variant ) ) { return; }
+					ui.image.src = state.images[ key ].url;
 					ui.image.hidden = false;
 					clearFail();
 					fit();
 				} )
 				.catch( function ( e ) {
 					setBusy( false );
+					if ( state.view !== variant ) { return; }
 					fail( ( 429 === e.status ? cfg.i18n.throttled : cfg.i18n.imageFailed ) + ' ' + e.message );
 					setView( 'sheet' );
 				} );
@@ -583,35 +893,50 @@
 		}
 
 		var refreshTimer = null;
-		function scheduleRefresh( rebuild ) {
+		function scheduleRefresh() {
 			clearTimeout( refreshTimer );
-			refreshTimer = setTimeout( function () { refresh( rebuild ); }, DEBOUNCE_MS );
+			refreshTimer = setTimeout( refresh, DEBOUNCE_MS );
 		}
 
 		var seq = 0;
-		function refresh( rebuildEditor ) {
+		function refresh() {
 			clearTimeout( refreshTimer );
-			setBusy( true, cfg.i18n.building );
 			var mine = ++seq;
-			return api( '/preview', payload() ).then( function ( data ) {
-				// A quick run of changes can land out of order; only the newest wins.
-				if ( mine !== seq ) { setBusy( false ); return; }
-				clearFail();
-				state.doc = data.doc;
-				rememberOriginalNotes( data.doc );
-				// The sheet moved, so every cached share image is stale.
-				dropImages();
-				showHtml( data.html );
-				if ( 'sheet' !== state.view ) { showImage( state.view ); }
-				if ( rebuildEditor ) { buildEditor(); }
-				ui.engine.textContent = data.engine_version ? ( 'engine ' + data.engine_version ) : '';
+			var body = payload();
+			var key = stable( body );
+			prune( state.previews, FRESH_MS );
+			// Only when every week on the sheet is one this page holds: otherwise
+			// the answer depends on what is saved.
+			if ( state.previews[ key ] && body.known.length === state.weeks ) {
+				applyPreview( state.previews[ key ].data );
+				return Promise.resolve();
+			}
+			setBusy( true, cfg.i18n.building );
+			return api( '/preview', body ).then( function ( data ) {
 				setBusy( false );
-				syncControls();
+				// A quick run of changes can land out of order; only the newest wins.
+				if ( mine !== seq ) { return; }
+				clearFail();
+				Object.keys( data.saved || {} ).forEach( function ( week ) {
+					adopt( week, data.saved[ week ] );
+				} );
+				state.previews[ stable( payload() ) ] = { data: data, at: Date.now() };
+				applyPreview( data );
 			} ).catch( function ( e ) {
 				setBusy( false );
 				if ( mine !== seq ) { return; }
 				fail( ( 429 === e.status ? cfg.i18n.throttled : cfg.i18n.previewFailed ) + ' ' + e.message );
 			} );
+		}
+
+		function applyPreview( data ) {
+			state.doc = data.doc;
+			rememberOriginals( data );
+			showHtml( data.html );
+			if ( 'sheet' !== state.view ) { showImage( state.view ); }
+			if ( state.editing ) { buildEditor(); }
+			ui.engine.textContent = data.engine_version ? ( 'engine ' + data.engine_version ) : '';
+			syncControls();
 		}
 
 		// --- editor ---------------------------------------------------------
@@ -620,16 +945,27 @@
 			return ( 'day' === b.type ) ? ( 'day:' + ( b.date || '' ) ) : ( 'week:' + ( b.civil_start || '' ) );
 		}
 
+		function blockLines( bkey ) {
+			return Object.keys( state.overrides.lines ).filter( function ( k ) {
+				return 0 === k.indexOf( bkey + '|' ) && k !== bkey + '|school_holidays';
+			} );
+		}
+
 		/**
-		 * Notes are edited as "hide these calculated ones, append these new ones",
-		 * so the editor needs the calculated list. A block with no note edits
-		 * shows exactly that list already, so capture it then — no extra request.
+		 * The calculated state beneath each block's edits. Edits are relative to it
+		 * ("hide these notes", "this line, other days"), so the editor needs it —
+		 * from the server for an edited block, or the block itself while unedited.
 		 */
-		function rememberOriginalNotes( doc ) {
-			( doc && doc.blocks ? doc.blocks : [] ).forEach( function ( b ) {
+		function rememberOriginals( data ) {
+			var base = data.notes_base || {};
+			( data.doc && data.doc.blocks ? data.doc.blocks : [] ).forEach( function ( b ) {
 				var key = blockKey( b );
-				if ( ! state.overrides.notes[ key ] ) {
-					state.originalNotes[ key ] = ( b.notes || [] ).slice();
+				if ( base[ key ] ) { state.originalNotes[ key ] = base[ key ].slice(); }
+				else if ( ! noteEdits()[ key ] ) { state.originalNotes[ key ] = ( b.notes || [] ).slice(); }
+				if ( b.calculated ) { state.calculated[ key ] = b.calculated; }
+				else if ( ! blockLines( key ).length ) { state.calculated[ key ] = b.entries || []; }
+				if ( 'week' === b.type && ! state.overrides.lines[ key + '|school_holidays' ] ) {
+					state.schoolBase[ key ] = b.school_holidays || [];
 				}
 			} );
 		}
@@ -655,7 +991,7 @@
 			function ov() { return state.overrides.lines[ key ] || {}; }
 			function setOv( v ) {
 				if ( v ) { state.overrides.lines[ key ] = v; } else { delete state.overrides.lines[ key ]; }
-				ui.reset.hidden = ! hasEdits();
+				edited();
 			}
 
 			var current = ov();
@@ -715,14 +1051,14 @@
 				revert.setAttribute( 'data-revert', '1' );
 				revert.addEventListener( 'click', function () {
 					setOv( null );
-					refresh( true );
+					refresh();
 				} );
 				acts.appendChild( revert );
 			}
 
 			time.addEventListener( 'input', function () {
 				if ( ! time.value ) { return; }
-				var next = isAdded ? Object.assign( {}, ov(), { time: time.value } ) : { time: time.value };
+				var next = Object.assign( {}, ov(), { time: time.value } );
 				delete next.suppress;
 				setOv( next );
 				tag.hidden = false;
@@ -730,7 +1066,7 @@
 				tag.textContent = cfg.i18n.tagAdjusted;
 				addRevert();
 				showWarning();
-				scheduleRefresh( false );
+				scheduleRefresh();
 			} );
 
 			if ( editable && ! isZman ) {
@@ -747,12 +1083,12 @@
 						state.hiddenLines[ key ] = entry;
 						setOv( { suppress: true } );
 					}
-					refresh( true );
+					refresh();
 				} );
 				acts.appendChild( toggle );
 			}
 
-			if ( current.time ) {
+			if ( current.time || current.day_spec ) {
 				addRevert();
 			}
 
@@ -895,8 +1231,9 @@
 				};
 				if ( posSel.value ) { line.after = posSel.value; }
 				state.overrides.lines[ blockKey( block ) + '|' + id ] = line;
+				edited();
 				reset();
-				refresh( true );
+				refresh();
 			} );
 
 			form.appendChild( rowA );
@@ -910,17 +1247,19 @@
 		 * Lines this visitor hid. They are absent from the engine's output, so the
 		 * editor lists them separately with a way to bring them back.
 		 */
-		function hiddenLinesGroup( block ) {
+		function hiddenLinesGroup( block, shown ) {
 			var prefix = blockKey( block ) + '|';
-			var keys = Object.keys( state.overrides.lines ).filter( function ( key ) {
-				return 0 === key.indexOf( prefix ) && state.overrides.lines[ key ].suppress;
+			var calc = {};
+			( state.calculated[ blockKey( block ) ] || [] ).forEach( function ( e ) { calc[ e.rule_id ] = e; } );
+			var keys = blockLines( blockKey( block ) ).filter( function ( key ) {
+				return state.overrides.lines[ key ].suppress && -1 === shown.indexOf( key.slice( prefix.length ) );
 			} );
 			if ( ! keys.length ) { return null; }
 
 			var wrap = el( 'div', 'tg-hidden' );
 			wrap.appendChild( el( 'div', 'tg-section', cfg.i18n.hiddenLines ) );
 			keys.forEach( function ( key ) {
-				var was = state.hiddenLines[ key ] || {};
+				var was = state.hiddenLines[ key ] || calc[ key.slice( prefix.length ) ] || {};
 				var row = el( 'div', 'tg-line is-off' );
 				var label = el( 'div', 'tg-line-label' );
 				label.appendChild( document.createTextNode( was.label || key.slice( prefix.length ) ) );
@@ -933,8 +1272,8 @@
 				restore.addEventListener( 'click', function () {
 					delete state.overrides.lines[ key ];
 					delete state.hiddenLines[ key ];
-					ui.reset.hidden = ! hasEdits();
-					refresh( true );
+					edited();
+					refresh();
 				} );
 				acts.appendChild( restore );
 				row.appendChild( acts );
@@ -970,8 +1309,8 @@
 					var at = e.removed.indexOf( idx );
 					if ( cb.checked && at > -1 ) { e.removed.splice( at, 1 ); }
 					if ( ! cb.checked && -1 === at ) { e.removed.push( idx ); }
-					ui.reset.hidden = ! hasEdits();
-					scheduleRefresh( false );
+					edited();
+					scheduleRefresh();
 				} );
 				label.appendChild( cb );
 				label.appendChild( el( 'span', '', text ) );
@@ -987,7 +1326,8 @@
 				ta.setAttribute( 'aria-label', cfg.i18n.noteText );
 				ta.addEventListener( 'input', function () {
 					entry().added[ i ] = ta.value;
-					scheduleRefresh( false );
+					edited();
+					scheduleRefresh();
 				} );
 				var del = el( 'button', 'tg-mini is-danger', '×' );
 				del.type = 'button';
@@ -995,7 +1335,8 @@
 				del.setAttribute( 'aria-label', cfg.i18n.removeNote );
 				del.addEventListener( 'click', function () {
 					entry().added.splice( i, 1 );
-					refresh( true );
+					edited();
+					refresh();
 				} );
 				line.appendChild( ta );
 				line.appendChild( del );
@@ -1006,7 +1347,7 @@
 			add.type = 'button';
 			add.addEventListener( 'click', function () {
 				entry().added.push( '' );
-				refresh( true );
+				buildEditor();   // an empty note prints nothing: no need to ask the server
 			} );
 			wrap.appendChild( add );
 			return wrap;
@@ -1023,6 +1364,48 @@
 		 */
 		var SCHOOL_DAYS = [ 'Mon.', 'Tues.', 'Wed.', 'Thurs.', 'Fri.' ];
 
+		/** Every Mon.–Fri. the block covers (a sheet may start mid-week). */
+		function isHoliday( block, days ) {
+			return SCHOOL_DAYS.every( function ( d, i ) {
+				return days.indexOf( d ) !== -1 || addDays( block.civil_start, i + 1 ) < ( block.first_day || '' );
+			} );
+		}
+
+		/** Set a week's school-holiday days; back to how it started is no edit. */
+		function setSchool( block, days ) {
+			var key = blockKey( block );
+			if ( state.schoolBase[ key ] && stable( state.schoolBase[ key ] ) === stable( days ) ) {
+				delete state.overrides.lines[ key + '|school_holidays' ];
+			} else {
+				state.overrides.lines[ key + '|school_holidays' ] = { days: days };
+			}
+		}
+
+		// The one-tap switch above the sheet: the same setting, for every week on it.
+		function weekBlocks() {
+			return ( ( state.doc && state.doc.blocks ) || [] ).filter( function ( b ) { return 'week' === b.type; } );
+		}
+
+		function syncSchedule() {
+			var blocks = weekBlocks();
+			var all = blocks.length && blocks.every( function ( b ) { return isHoliday( b, b.school_holidays || [] ); } );
+			var none = blocks.length && blocks.every( function ( b ) { return ! ( b.school_holidays || [] ).length; } );
+			var now = none ? 'regular' : ( all ? 'holiday' : '' );
+			qa( '[data-schedule]' ).forEach( function ( b ) {
+				b.setAttribute( 'aria-pressed', String( b.dataset.schedule === now ) );
+			} );
+			ui.scheduleHint.textContent = ! blocks.length ? '' : 'regular' === now ? cfg.i18n.scheduleRegular
+				: 'holiday' === now ? cfg.i18n.scheduleHoliday : cfg.i18n.scheduleMixed;
+		}
+
+		function setSchedule( which ) {
+			weekBlocks().forEach( function ( b ) {
+				setSchool( b, 'holiday' === which ? SCHOOL_DAYS.slice() : [] );
+			} );
+			edited();
+			refresh();
+		}
+
 		function schoolHolidays( block ) {
 			var key = blockKey( block ) + '|school_holidays';
 			var mine = state.overrides.lines[ key ];
@@ -1032,11 +1415,9 @@
 
 			var boxes = [];
 			function commit() {
-				state.overrides.lines[ key ] = {
-					days: SCHOOL_DAYS.filter( function ( d, i ) { return boxes[ i ].checked; } )
-				};
-				ui.reset.hidden = ! hasEdits();
-				refresh( true );
+				setSchool( block, SCHOOL_DAYS.filter( function ( d, i ) { return boxes[ i ].checked; } ) );
+				edited();
+				refresh();
 			}
 			var days = el( 'span', 'tg-school-days' );
 			SCHOOL_DAYS.forEach( function ( day ) {
@@ -1052,7 +1433,7 @@
 			} );
 			wrap.appendChild( days );
 
-			var whole = current.length === SCHOOL_DAYS.length;
+			var whole = isHoliday( block, current );
 			var all = el( 'button', 'tg-mini', whole ? cfg.i18n.schoolNone : cfg.i18n.schoolAll );
 			all.type = 'button';
 			all.addEventListener( 'click', function () {
@@ -1064,51 +1445,329 @@
 			return wrap;
 		}
 
+		/**
+		 * One tefilla of the week, by day: each row is the days that share the same
+		 * times. Changing a time changes it for that row's days; tapping a day gives
+		 * it a row of its own. What that means in sheet lines is day-times.js's job.
+		 */
+		function dayGroup( block, group ) {
+			var bkey = blockKey( block );
+			var apartKey = bkey + '|' + group.label;
+			var idPrefix = 'add:day-' + group.label.replace( /[^A-Za-z0-9]/g, '' ).slice( 0, 30 ) + '-';
+			var all = [];
+			group.calc.concat( group.now ).forEach( function ( e ) { all = all.concat( D.expand( e.day_spec ) ); } );
+			var calcTable = D.byDay( group.calc, all );
+			var table = D.byDay( group.now, all );
+
+			var wrap = el( 'div', 'tg-days' );
+			var head = el( 'div', 'tg-days-head' );
+			head.appendChild( el( 'span', 'tg-days-label', group.label ) );
+			var tag = el( 'span', 'tg-tag is-override', cfg.i18n.tagAdjusted );
+			var revert = el( 'button', 'tg-mini', cfg.i18n.revert );
+			revert.type = 'button';
+			revert.title = cfg.i18n.revertHint;
+			revert.addEventListener( 'click', function () {
+				clear();
+				delete state.apart[ apartKey ];
+				edited();
+				refresh();
+			} );
+			head.appendChild( tag );
+			head.appendChild( revert );
+			wrap.appendChild( head );
+			var list = el( 'div' );
+			wrap.appendChild( list );
+			var warn = el( 'div', 'tg-warn' );
+			wrap.appendChild( warn );
+
+			/** Drop every edit this group owns. */
+			function clear() {
+				group.calc.concat( group.now ).forEach( function ( e ) {
+					delete state.overrides.lines[ bkey + '|' + e.rule_id ];
+				} );
+				blockLines( bkey ).forEach( function ( k ) {
+					if ( 0 === k.indexOf( bkey + '|' + idPrefix ) ) { delete state.overrides.lines[ k ]; }
+				} );
+			}
+
+			function sync() {
+				var changed = stable( table ) !== stable( calcTable );
+				tag.hidden = revert.hidden = ! changed;
+				var msgs = [];
+				Object.keys( table ).forEach( function ( d ) {
+					table[ d ].forEach( function ( t ) {
+						if ( -1 !== calcTable[ d ].indexOf( t ) ) { return; }   // the engine's own
+						group.calc.forEach( function ( e ) {
+							if ( -1 === D.expand( e.day_spec ).indexOf( d ) ) { return; }
+							var m = boundWarning( t, e.bound );
+							if ( m && -1 === msgs.indexOf( m ) ) { msgs.push( m ); }
+						} );
+					} );
+				} );
+				warn.textContent = msgs.length ? '⚠ ' + msgs.join( ' ' ) : '';
+			}
+
+			function commit( now ) {
+				clear();
+				var edits = D.plan( group.calc, table, idPrefix );
+				Object.keys( edits ).forEach( function ( rid ) {
+					state.overrides.lines[ bkey + '|' + rid ] = edits[ rid ];
+				} );
+				sync();
+				edited();
+				if ( now ) { refresh(); } else { scheduleRefresh(); }
+			}
+
+			function timeInput( value, row, label ) {
+				var cell = el( 'span', 'tg-days-time' );
+				var input = el( 'input' );
+				input.type = 'time';
+				input.value = value;
+				input.setAttribute( 'aria-label', group.label + ' ' + label + ' — ' + cfg.i18n.time );
+				input.addEventListener( 'input', function () {
+					if ( input.value ) { take( false ); }
+				} );
+				var del = el( 'button', 'tg-x', '×' );
+				del.type = 'button';
+				del.title = cfg.i18n.removeTime;
+				del.setAttribute( 'aria-label', cfg.i18n.removeTime + ' ' + value );
+				del.addEventListener( 'click', function () {
+					cell.parentNode.removeChild( cell );
+					take( true );
+					draw();
+				} );
+				cell.appendChild( input );
+				cell.appendChild( del );
+
+				/** Read the row's boxes back into its days. */
+				function take( now ) {
+					var times = [];
+					Array.prototype.forEach.call( row.node.querySelectorAll( 'input' ), function ( i ) {
+						if ( i.value && -1 === times.indexOf( i.value ) ) { times.push( i.value ); }
+					} );
+					times.sort();
+					row.days.forEach( function ( d ) { table[ d ] = times.slice(); } );
+					commit( now );
+				}
+				return cell;
+			}
+
+			function draw( focusDay ) {
+				list.innerHTML = '';
+				var apart = state.apart[ apartKey ] || [];
+				D.rows( table, apart ).forEach( function ( row ) {
+					var node = row.node = el( 'div', 'tg-days-row' );
+					var name = D.collapse( row.days );
+					var chips = el( 'span', 'tg-chips' );
+					row.days.forEach( function ( d ) {
+						var alone = 1 === row.days.length;
+						var chip = el( 'button', 'tg-chip', d );
+						chip.type = 'button';
+						// On its own already: tapping puts it back with the rest.
+						var back = alone && ( row.apart || stable( table[ d ] ) !== stable( calcTable[ d ] ) );
+						chip.title = ( alone ? cfg.i18n.joinDay : cfg.i18n.splitDay ).replace( '%s', d );
+						chip.setAttribute( 'aria-label', chip.title );
+						chip.disabled = alone && ! back;
+						chip.addEventListener( 'click', function () {
+							if ( ! alone ) {
+								state.apart[ apartKey ] = apart.concat( d );
+								draw( d );
+								return;
+							}
+							state.apart[ apartKey ] = apart.filter( function ( x ) { return x !== d; } );
+							var same = stable( table[ d ] ) === stable( calcTable[ d ] );
+							table[ d ] = calcTable[ d ].slice();
+							draw();
+							if ( ! same ) { commit( true ); }
+						} );
+						chips.appendChild( chip );
+					} );
+					node.appendChild( chips );
+					var times = el( 'span', 'tg-times' );
+					row.times.forEach( function ( t ) { times.appendChild( timeInput( t, row, name ) ); } );
+					if ( ! row.times.length ) { times.appendChild( el( 'span', 'tg-days-none', cfg.i18n.noMinyan ) ); }
+					var add = el( 'button', 'tg-mini tg-add-time', cfg.i18n.addTime );
+					add.type = 'button';
+					add.setAttribute( 'aria-label', cfg.i18n.addTime + ' ' + group.label + ' ' + name );
+					add.addEventListener( 'click', function () {
+						var cell = timeInput( '', row, name );
+						times.insertBefore( cell, add );
+						cell.firstChild.focus();
+					} );
+					times.appendChild( add );
+					node.appendChild( times );
+					list.appendChild( node );
+					if ( focusDay && 1 === row.days.length && row.days[0] === focusDay ) {
+						var first = node.querySelector( 'input' ) || add;
+						first.focus();
+					}
+				} );
+			}
+
+			draw();
+			sync();
+			return wrap;
+		}
+
+		/** The week's tefillos that can be shown by day: label -> {calc, now}. */
+		function dayGroups( block ) {
+			var calc = state.calculated[ blockKey( block ) ];
+			var groups = {};
+			if ( ! D || 'week' !== block.type || ! calc ) { return groups; }
+			calc.filter( D.isDayLine ).forEach( function ( e ) {
+				var g = groups[ e.label ] = groups[ e.label ] || { label: e.label, section: e.section, calc: [], now: [] };
+				g.calc.push( e );
+			} );
+			Object.keys( groups ).forEach( function ( label ) {
+				var g = groups[ label ], seen = {};
+				g.now = ( block.entries || [] ).filter( function ( e ) {
+					return e.label === label && e.section === g.section && D.isDayLine( e );
+				} );
+				// Edits are keyed by rule id, so two lines sharing one cannot be told
+				// apart; leave such a tefilla as plain rows.
+				var clash = g.calc.some( function ( e ) {
+					var dup = seen[ e.rule_id ] || e.section !== g.section;
+					seen[ e.rule_id ] = true;
+					return dup;
+				} );
+				if ( clash ) { delete groups[ label ]; }
+			} );
+			return groups;
+		}
+
+		function buildBlock( block ) {
+			var wrap = el( 'div', 'tg-block' );
+			var add = addLineForm( block );
+			var bkey = blockKey( block );
+
+			// The add-line button lives in the heading (and its form right
+			// under it) so adding a time is the first thing visible for a
+			// block, not something found by scrolling past every line.
+			var head = el( 'div', 'tg-block-head' );
+			head.appendChild( el( 'h4', 'tg-block-title',
+				block.title || ( block.weekday ? ( block.weekday + ' ' + ( block.hebrew_date || '' ) ) : '' ) ) );
+			head.appendChild( add.button );
+			wrap.appendChild( head );
+			wrap.appendChild( add.form );
+			if ( 'week' === block.type ) {
+				var held = state.saved[ block.civil_start ] && state.saved[ block.civil_start ].rec;
+				if ( held && held.versions.length ) {
+					wrap.appendChild( versionPicker( block.civil_start, held ) );
+				}
+				wrap.appendChild( schoolHolidays( block ) );
+			}
+
+			var groups = dayGroups( block ), shown = [], drawn = {};
+			Object.keys( groups ).forEach( function ( label ) {
+				groups[ label ].calc.concat( groups[ label ].now ).forEach( function ( e ) { shown.push( e.rule_id ); } );
+			} );
+			// A tefilla with every line removed is no longer in the sheet; list it in
+			// its section all the same, so a time can be put back.
+			var entries = ( block.entries || [] ).slice();
+			Object.keys( groups ).forEach( function ( label ) {
+				var g = groups[ label ];
+				if ( g.now.length ) { return; }
+				var at = entries.length;
+				entries.some( function ( e, i ) { if ( e.section === g.section ) { at = i; return true; } return false; } );
+				entries.splice( at, 0, g.calc[0] );
+			} );
+
+			var section = null;   // sentinel: no printed section seen yet
+			var hinted = false;
+			entries.forEach( function ( entry ) {
+				var sec = entry.section || '';
+				if ( sec !== section ) {
+					section = sec;
+					if ( sec ) { wrap.appendChild( el( 'div', 'tg-section', sec ) ); }
+				}
+				if ( -1 === shown.indexOf( entry.rule_id ) ) {
+					wrap.appendChild( lineRow( entry, bkey ) );
+				} else if ( ! drawn[ entry.label ] ) {
+					drawn[ entry.label ] = true;
+					if ( ! hinted ) {
+						hinted = true;
+						wrap.appendChild( el( 'div', 'tg-days-hint', cfg.i18n.daysHint ) );
+					}
+					wrap.appendChild( dayGroup( block, groups[ entry.label ] ) );
+				}
+			} );
+
+			var hidden = hiddenLinesGroup( block, shown );
+			if ( hidden ) { wrap.appendChild( hidden ); }
+			wrap.appendChild( notesEditor( block ) );
+			return wrap;
+		}
+
+		/** Is somebody mid-way through typing in this block? */
+		function inUse( node ) {
+			var a = document.activeElement;
+			if ( node.querySelector( '.tg-add-form:not([hidden])' ) ) { return true; }
+			return !! a && node.contains( a ) && ( 'TEXTAREA' === a.tagName ||
+				( 'INPUT' === a.tagName && 'checkbox' !== a.type ) );
+		}
+
+		/**
+		 * Bring the editor up to date, block by block: one whose lines and edits are
+		 * unchanged is left alone, and one being typed in waits until it is not.
+		 */
+		var built = {}, waiting = false;
 		function buildEditor() {
 			var body = ui.editorBody;
-			body.innerHTML = '';
-			var doc = state.doc;
-			if ( ! doc || ! doc.blocks || ! doc.blocks.length ) {
+			var blocks = ( state.doc && state.doc.blocks ) || [];
+			var next = {};
+			waiting = false;
+			if ( ! blocks.length ) {
+				body.innerHTML = '';
+				built = {};
 				body.appendChild( el( 'p', 'tg-empty', cfg.i18n.nothingToEdit ) );
 				return;
 			}
-			doc.blocks.forEach( function ( block ) {
-				var wrap = el( 'div', 'tg-block' );
-				var add = addLineForm( block );
-
-				// The add-line button lives in the heading (and its form right
-				// under it) so adding a time is the first thing visible for a
-				// block, not something found by scrolling past every line.
-				var head = el( 'div', 'tg-block-head' );
-				head.appendChild( el( 'h4', 'tg-block-title',
-					block.title || ( block.weekday ? ( block.weekday + ' ' + ( block.hebrew_date || '' ) ) : '' ) ) );
-				head.appendChild( add.button );
-				wrap.appendChild( head );
-				wrap.appendChild( add.form );
-				if ( 'week' === block.type ) { wrap.appendChild( schoolHolidays( block ) ); }
-
-				var section = null;   // sentinel: no printed section seen yet
-				( block.entries || [] ).forEach( function ( entry ) {
-					var sec = entry.section || '';
-					if ( sec !== section ) {
-						section = sec;
-						if ( sec ) { wrap.appendChild( el( 'div', 'tg-section', sec ) ); }
+			var at = body.firstChild;
+			blocks.forEach( function ( block ) {
+				var key = blockKey( block ), old = built[ key ];
+				var held = state.saved[ block.civil_start ] && state.saved[ block.civil_start ].rec;
+				var sig = stable( [ block, onlyBlock( state.overrides.lines, key + '|' ),
+					state.overrides.notes[ key ], state.originalNotes[ key ], held && held.rev ] );
+				if ( old && old.sig !== sig && inUse( old.node ) ) {
+					waiting = true;
+				} else if ( ! old || old.sig !== sig ) {
+					var node = buildBlock( block );
+					if ( old && old.node.parentNode === body ) {
+						if ( at === old.node ) { at = node; }
+						body.replaceChild( node, old.node );
 					}
-					wrap.appendChild( lineRow( entry, blockKey( block ) ) );
-				} );
-
-				var hidden = hiddenLinesGroup( block );
-				if ( hidden ) { wrap.appendChild( hidden ); }
-				wrap.appendChild( notesEditor( block ) );
-				body.appendChild( wrap );
+					old = { sig: sig, node: node };
+				}
+				next[ key ] = old;
+				if ( old.node === at ) { at = at.nextSibling; }
+				else { body.insertBefore( old.node, at ); }
 			} );
+			while ( at ) { var gone = at; at = at.nextSibling; body.removeChild( gone ); }
+			built = next;
 		}
+
+		function onlyBlock( map, prefix ) {
+			var out = {};
+			Object.keys( map ).forEach( function ( k ) { if ( 0 === k.indexOf( prefix ) ) { out[ k ] = map[ k ]; } } );
+			return out;
+		}
+
+		// Once the typing stops, show what it led to (rows that now match merge).
+		ui.editorBody.addEventListener( 'focusout', function () {
+			setTimeout( function () { if ( waiting && ! state.busy ) { buildEditor(); } }, 0 );
+		} );
 
 		function setEditing( on ) {
 			state.editing = !! on;
 			root.classList.toggle( 'is-editing', state.editing );
 			ui.editor.hidden = ! state.editing;
-			if ( state.editing ) { buildEditor(); }
+			if ( state.editing ) {
+				state.viewBefore = state.view;
+				buildEditor();
+				if ( 'sheet' !== state.view ) { setView( 'sheet' ); }
+			} else if ( state.viewBefore && state.viewBefore !== state.view ) {
+				setView( state.viewBefore );   // the picture is rendered once, now
+			}
 			syncControls();
 			fit();
 		}
@@ -1151,7 +1810,7 @@
 			ui.waText.value = '';
 			ui.waOpen.hidden = true;
 			setBusy( true, cfg.i18n.buildingText );
-			api( '/whatsapp', payload() ).then( function ( data ) {
+			api( '/whatsapp', payload( true ) ).then( function ( data ) {
 				setBusy( false );
 				ui.waText.value = data.text || '';
 				if ( ui.waText.value ) {
@@ -1190,7 +1849,7 @@
 		function moveWeek( delta ) {
 			state.start = addDays( state.start, delta * 7 );
 			syncControls();
-			refresh( state.editing );
+			refresh();
 		}
 
 		ui.start.addEventListener( 'change', function () {
@@ -1198,7 +1857,7 @@
 			if ( ! picked ) { ui.start.value = state.start; return; }
 			state.start = picked;
 			syncControls();
-			refresh( state.editing );
+			refresh();
 		} );
 
 		qa( '[data-nav]' ).forEach( function ( b ) {
@@ -1208,14 +1867,14 @@
 		q( '[data-role="today"]' ).addEventListener( 'click', function () {
 			state.start = currentSunday();
 			syncControls();
-			refresh( state.editing );
+			refresh();
 		} );
 
 		qa( '[data-weeks]' ).forEach( function ( b ) {
 			b.addEventListener( 'click', function () {
 				state.weeks = parseInt( b.dataset.weeks, 10 ) || 1;
 				syncControls();
-				refresh( state.editing );
+				refresh();
 			} );
 		} );
 
@@ -1224,7 +1883,7 @@
 				if ( b.dataset.style === state.template ) { return; }
 				state.template = b.dataset.style;
 				syncControls();
-				refresh( false );
+				refresh();
 			} );
 		} );
 
@@ -1233,7 +1892,7 @@
 				if ( b.dataset.layout === state.layout ) { return; }
 				state.layout = b.dataset.layout;
 				syncControls();
-				refresh( false );
+				refresh();
 			} );
 		} );
 
@@ -1242,10 +1901,25 @@
 		ui.reset.addEventListener( 'click', function () {
 			if ( ! hasEdits() ) { return; }
 			if ( ! window.confirm( cfg.i18n.confirmReset ) ) { return; }
-			state.overrides = { lines: {}, notes: {} };
-			state.originalNotes = {};
-			state.hiddenLines = {};
-			refresh( state.editing );
+			rangeWeeks().forEach( function ( week ) { setWeek( week, null ); } );
+			edited();
+			refresh();
+		} );
+
+		ui.save.addEventListener( 'click', save );
+		ui.discard.addEventListener( 'click', discard );
+		qa( '[data-schedule]' ).forEach( function ( b ) {
+			b.addEventListener( 'click', function () {
+				if ( 'true' !== b.getAttribute( 'aria-pressed' ) ) { setSchedule( b.dataset.schedule ); }
+			} );
+		} );
+		ui.savedToggle.addEventListener( 'click', function () {
+			ui.savedList.hidden = ! ui.savedList.hidden;
+			ui.savedToggle.setAttribute( 'aria-expanded', String( ! ui.savedList.hidden ) );
+			if ( ! ui.savedList.hidden ) { loadSavedList(); }
+		} );
+		window.addEventListener( 'beforeunload', function ( e ) {
+			if ( changeCount( changes() ) ) { e.preventDefault(); e.returnValue = ''; }
 		} );
 
 		qa( '[data-export]' ).forEach( function ( b ) {
@@ -1289,7 +1963,7 @@
 
 		syncViewChrome();
 		syncControls();
-		refresh( false );
+		refresh();
 	}
 
 	function start() {

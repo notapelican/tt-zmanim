@@ -22,6 +22,12 @@
  * validated field by field, range-capped, throttled per IP, and stripped of any
  * design keys. Nothing here writes to the timesheet archive.
  *
+ * Edits can be SAVED per week, for whoever opens that week here next. They live
+ * in their own table (TTCC_Zmanim_Storage::week_edits_table) and are read only
+ * by this page: because the page may be open to anyone, a save must never reach
+ * the public week page, the screens or the archive by itself. Saves are sent as
+ * per-line changes and merged, and each week keeps its earlier versions.
+ *
  * @package TTCC_Zmanim
  */
 
@@ -48,6 +54,7 @@ class TTCC_Zmanim_Generator {
 	const THROTTLE_BUILD  = 150;
 	const THROTTLE_EXPORT = 30;
 	const THROTTLE_VIEW   = 60;
+	const THROTTLE_SAVE   = 60;
 
 	/** Override-payload caps (a normal sheet uses a handful of each). */
 	const MAX_LINE_EDITS  = 200;
@@ -81,6 +88,25 @@ class TTCC_Zmanim_Generator {
 			'callback'            => array( __CLASS__, 'rest_whatsapp' ),
 			'permission_callback' => $perm,
 		) );
+
+		register_rest_route( TTCC_Zmanim_REST::NS, '/generator/save', array(
+			'methods'             => 'POST',
+			'callback'            => array( __CLASS__, 'rest_save' ),
+			'permission_callback' => $perm,
+		) );
+
+		// POST, not GET: a page cache must never answer these.
+		register_rest_route( TTCC_Zmanim_REST::NS, '/generator/saved', array(
+			'methods'             => 'POST',
+			'callback'            => array( __CLASS__, 'rest_saved' ),
+			'permission_callback' => $perm,
+		) );
+
+		register_rest_route( TTCC_Zmanim_REST::NS, '/generator/version', array(
+			'methods'             => 'POST',
+			'callback'            => array( __CLASS__, 'rest_version' ),
+			'permission_callback' => $perm,
+		) );
 	}
 
 	// --- access ---------------------------------------------------------------
@@ -112,7 +138,8 @@ class TTCC_Zmanim_Generator {
 			null // phpcs:ignore WordPress.WP.EnqueuedResourceParameters.MissingVersion -- Google Fonts URL is versioned by its query args.
 		);
 		wp_register_style( 'ttcc-generator', TTCC_ZMANIM_URL . 'public/css/generator.css', array( 'ttcc-generator-fonts' ), TTCC_ZMANIM_VERSION );
-		wp_register_script( 'ttcc-generator', TTCC_ZMANIM_URL . 'public/js/generator.js', array(), TTCC_ZMANIM_VERSION, true );
+		wp_register_script( 'ttcc-day-times', TTCC_ZMANIM_URL . 'public/js/day-times.js', array(), TTCC_ZMANIM_VERSION, true );
+		wp_register_script( 'ttcc-generator', TTCC_ZMANIM_URL . 'public/js/generator.js', array( 'ttcc-day-times' ), TTCC_ZMANIM_VERSION, true );
 	}
 
 	// --- shortcode ------------------------------------------------------------
@@ -192,6 +219,12 @@ class TTCC_Zmanim_Generator {
 		<div class="tg-body">
 			<div class="tg-side">
 
+			<div class="tg-savebar" data-role="savebar" hidden>
+				<span class="tg-save-state" data-role="save-state" role="status" aria-live="polite"></span>
+				<button type="button" class="tg-mini" data-role="discard" hidden><?php esc_html_e( 'Discard', 'ttcc-zmanim' ); ?></button>
+				<button type="button" class="tg-primary" data-role="save" hidden><?php esc_html_e( 'Save changes', 'ttcc-zmanim' ); ?></button>
+			</div>
+
 			<div class="tg-controls">
 				<div class="tg-field">
 					<span class="tg-label" id="<?php echo esc_attr( $uid ); ?>-wk"><?php esc_html_e( 'Starting (any day — runs to Shabbos)', 'ttcc-zmanim' ); ?></span>
@@ -214,6 +247,15 @@ class TTCC_Zmanim_Generator {
 								aria-pressed="<?php echo $i === $weeks ? 'true' : 'false'; ?>"><?php echo esc_html( $i ); ?></button>
 						<?php endfor; ?>
 					</div>
+				</div>
+
+				<div class="tg-field">
+					<span class="tg-label"><?php esc_html_e( 'Minyan times', 'ttcc-zmanim' ); ?></span>
+					<div class="tg-seg" role="group" aria-label="<?php esc_attr_e( 'Minyan times', 'ttcc-zmanim' ); ?>">
+						<button type="button" data-schedule="regular" data-busy-disable aria-pressed="false"><?php esc_html_e( 'Regular', 'ttcc-zmanim' ); ?></button>
+						<button type="button" data-schedule="holiday" data-busy-disable aria-pressed="false"><?php esc_html_e( 'Holiday', 'ttcc-zmanim' ); ?></button>
+					</div>
+					<span class="tg-field-hint" data-role="schedule-hint"></span>
 				</div>
 
 				<div class="tg-field">
@@ -244,19 +286,21 @@ class TTCC_Zmanim_Generator {
 				<button type="button" data-export="png" data-variant="portrait" data-busy-disable
 					title="<?php esc_attr_e( '3:4 portrait image (2160×2880) for a social post or a noticeboard screen.', 'ttcc-zmanim' ); ?>"><?php esc_html_e( 'Tall image', 'ttcc-zmanim' ); ?></button>
 				<button type="button" data-role="edit-toggle" aria-expanded="false"><?php esc_html_e( 'Add or adjust times', 'ttcc-zmanim' ); ?></button>
+				<button type="button" data-role="saved-toggle" aria-expanded="false"><?php esc_html_e( 'Open a saved week', 'ttcc-zmanim' ); ?></button>
 				<span class="tg-spacer"></span>
 				<span class="tg-status" data-role="status" role="status" aria-live="polite"></span>
 			</div>
 
+			<div class="tg-saved-list" data-role="saved-list" hidden></div>
 			<p class="tg-hint-line" data-role="pages-note" hidden></p>
 			<p class="tg-alert" data-role="alert" role="alert" hidden></p>
 
 			<aside class="tg-editor" data-role="editor" hidden>
 				<div class="tg-editor-head">
 					<h3 class="tg-editor-title"><?php esc_html_e( 'Times on this sheet', 'ttcc-zmanim' ); ?></h3>
-					<button type="button" class="tg-mini is-danger" data-role="reset" hidden><?php esc_html_e( 'Undo all changes', 'ttcc-zmanim' ); ?></button>
+					<button type="button" class="tg-mini is-danger" data-role="reset" hidden><?php esc_html_e( 'Back to calculated times', 'ttcc-zmanim' ); ?></button>
 				</div>
-				<p class="tg-editor-hint"><?php esc_html_e( 'Change a minyan time, hide a line, or add your own. Astronomical times are calculated and cannot be edited. Changes apply to this sheet only — nothing is saved to the site.', 'ttcc-zmanim' ); ?></p>
+				<p class="tg-editor-hint"><?php esc_html_e( 'Change a time where it is, or tap a day to give it its own times. Astronomical times are calculated and cannot be edited. Save to keep the changes for whoever opens this week next; they show on this page only, not on the website or the screens.', 'ttcc-zmanim' ); ?></p>
 				<div class="tg-editor-body" data-role="editor-body"></div>
 			</aside>
 
@@ -352,7 +396,33 @@ class TTCC_Zmanim_Generator {
 			'tagAdded'              => __( 'added', 'ttcc-zmanim' ),
 			'tagZman'               => __( 'Calculated from the zmanim — not editable', 'ttcc-zmanim' ),
 			'copied'                => __( 'Copied!', 'ttcc-zmanim' ),
-			'confirmReset'          => __( 'Undo every change you made to this sheet?', 'ttcc-zmanim' ),
+			'confirmReset'          => __( 'Put every line on this sheet back to its calculated time?', 'ttcc-zmanim' ),
+			'confirmDiscard'        => __( 'Discard the changes you have not saved?', 'ttcc-zmanim' ),
+			'saving'                => __( 'Saving…', 'ttcc-zmanim' ),
+			'saveFailed'            => __( 'Your changes were not saved.', 'ttcc-zmanim' ),
+			/* translators: %d: number of changes. */
+			'unsaved'               => __( 'Unsaved changes: %d', 'ttcc-zmanim' ),
+			/* translators: %s: date and time. */
+			'savedAt'               => __( 'Saved %s', 'ttcc-zmanim' ),
+			/* translators: %s: person's name. */
+			'savedBy'               => __( 'by %s', 'ttcc-zmanim' ),
+			'versions'              => __( 'Earlier versions…', 'ttcc-zmanim' ),
+			'versionLoaded'         => __( 'Earlier version loaded. Save to keep it.', 'ttcc-zmanim' ),
+			'versionFailed'         => __( 'That version could not be opened.', 'ttcc-zmanim' ),
+			'noSaved'               => __( 'No week has saved changes yet.', 'ttcc-zmanim' ),
+			/* translators: %d: number of changes. */
+			'changeCount'           => __( 'changes: %d', 'ttcc-zmanim' ),
+			'scheduleRegular'       => __( 'The usual weekday minyanim.', 'ttcc-zmanim' ),
+			'scheduleHoliday'       => __( 'Adds the 9:15am Shacharis, Mon.–Fri.', 'ttcc-zmanim' ),
+			'scheduleMixed'         => __( 'Some days only — see the editor.', 'ttcc-zmanim' ),
+			/* translators: %s: day, e.g. "Tues.". */
+			'splitDay'              => __( 'Give %s its own times', 'ttcc-zmanim' ),
+			/* translators: %s: day, e.g. "Tues.". */
+			'joinDay'               => __( 'Put %s back to its calculated times', 'ttcc-zmanim' ),
+			'daysHint'              => __( 'Tap a day to give it its own times.', 'ttcc-zmanim' ),
+			'addTime'               => __( '+ Time', 'ttcc-zmanim' ),
+			'removeTime'            => __( 'Remove this time', 'ttcc-zmanim' ),
+			'noMinyan'              => __( 'No minyan', 'ttcc-zmanim' ),
 			/* translators: %1$s: zman name, %2$s: its time. */
 			'earlierThan'           => __( 'earlier than %1$s (%2$s) — allowed, but please check.', 'ttcc-zmanim' ),
 			/* translators: %1$s: zman name, %2$s: its time. */
@@ -367,13 +437,20 @@ class TTCC_Zmanim_Generator {
 		if ( is_wp_error( $range ) ) {
 			return $range;
 		}
+		$merged = self::with_saved( $range, self::sanitize_overrides( $req->get_param( 'overrides' ) ), $req->get_param( 'known' ) );
 		$result = self::preview(
 			$range,
 			self::sanitize_template( $req->get_param( 'template' ) ),
-			self::sanitize_overrides( $req->get_param( 'overrides' ) ),
+			$merged,
 			self::sanitize_layout( $req->get_param( 'layout' ) )
 		);
-		return is_wp_error( $result ) ? $result : rest_ensure_response( $result );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+		// Outside the cached payload: who saved what, for the weeks the page has
+		// not loaded yet (a week with nothing saved is reported too, as null).
+		$result['saved'] = (object) $merged['loaded'];
+		return rest_ensure_response( $result );
 	}
 
 	public static function rest_whatsapp( WP_REST_Request $req ) {
@@ -381,7 +458,7 @@ class TTCC_Zmanim_Generator {
 		if ( is_wp_error( $range ) ) {
 			return $range;
 		}
-		$overrides = self::sanitize_overrides( $req->get_param( 'overrides' ) );
+		$overrides = self::with_saved( $range, self::sanitize_overrides( $req->get_param( 'overrides' ) ), $req->get_param( 'known' ) );
 		$cache_key = self::cache_key( 'wa', $range, $overrides );
 		if ( $cache_key ) {
 			$hit = get_transient( $cache_key );
@@ -411,8 +488,9 @@ class TTCC_Zmanim_Generator {
 
 	/**
 	 * Build + render for the preview pane. Returns {html, doc, engine_version}.
-	 * Unedited sheets are served from (and stored in) a short-lived cache so
-	 * browsing weeks costs the service nothing.
+	 * Unedited sheets, and sheets exactly as they were saved, are served from
+	 * (and stored in) a short-lived cache so browsing weeks costs the service
+	 * nothing.
 	 */
 	private static function preview( $range, $template, $overrides, $layout = '' ) {
 		$design = self::house_design( $template );
@@ -441,6 +519,7 @@ class TTCC_Zmanim_Generator {
 		$payload = array(
 			'html'           => $html['html'],
 			'doc'            => $built['doc'],
+			'notes_base'     => (object) $built['notes_base'],
 			'engine_version' => $built['engine_version'],
 		);
 		if ( $cache_key ) {
@@ -493,7 +572,8 @@ class TTCC_Zmanim_Generator {
 		$template  = self::sanitize_template( isset( $_POST['template'] ) ? wp_unslash( $_POST['template'] ) : '' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- whitelisted in sanitize_template().
 		$layout    = self::sanitize_layout( isset( $_POST['layout'] ) ? sanitize_key( wp_unslash( $_POST['layout'] ) ) : '' );
 		$decoded   = isset( $_POST['overrides'] ) ? json_decode( wp_unslash( $_POST['overrides'] ), true ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- sanitized field-by-field below.
-		$overrides = self::sanitize_overrides( $decoded );
+		$known     = isset( $_POST['known'] ) ? json_decode( wp_unslash( $_POST['known'] ), true ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- compared against computed dates in with_saved().
+		$overrides = self::with_saved( $range, self::sanitize_overrides( $decoded ), $known );
 
 		// An inline request is the page previewing the image rather than the
 		// visitor saving it: same render, its own budget, and shown rather than
@@ -552,10 +632,225 @@ class TTCC_Zmanim_Generator {
 		if ( is_wp_error( $built ) ) {
 			return $built;
 		}
+		// The list each block's note edits refer to, so a reopened week can show
+		// the notes that were hidden.
+		$built['notes_base'] = array();
 		if ( ! empty( $overrides['notes'] ) ) {
+			foreach ( ( isset( $built['doc']['blocks'] ) ? $built['doc']['blocks'] : array() ) as $block ) {
+				$key = TTCC_Zmanim_Sheet::block_key( $block );
+				if ( isset( $overrides['notes'][ $key ] ) ) {
+					$built['notes_base'][ $key ] = isset( $block['notes'] ) ? array_values( (array) $block['notes'] ) : array();
+				}
+			}
 			$built['doc'] = TTCC_Zmanim_Sheet::apply_note_edits( $built['doc'], $overrides['notes'] );
 		}
 		return $built;
+	}
+
+	// --- saved weeks ----------------------------------------------------------
+
+	/** The Sundays of every week a range touches. */
+	private static function range_weeks( $range ) {
+		$weeks = array();
+		$week  = self::week_of( $range['start'] );
+		while ( $week <= $range['end'] ) {
+			$weeks[] = $week;
+			$week    = date_create( $week )->modify( '+7 days' )->format( 'Y-m-d' );
+		}
+		return $weeks;
+	}
+
+	/** The Sunday of the week an ISO date falls in. */
+	private static function week_of( $date ) {
+		$d = date_create( $date );
+		if ( ! $d ) {
+			return ''; // an impossible date ("2026-99-99") belongs to no week.
+		}
+		return $d->modify( '-' . (int) $d->format( 'w' ) . ' days' )->format( 'Y-m-d' );
+	}
+
+	/** Which week an override or note key belongs to ("day:…" keys included). */
+	private static function key_week( $key ) {
+		return self::week_of( substr( $key, strpos( $key, ':' ) + 1, 10 ) );
+	}
+
+	/**
+	 * Lay the visitor's edits over the saved ones. $known lists the weeks the
+	 * page has already loaded: for those, what it sends is the whole truth (a
+	 * saved edit it leaves out was undone on screen). Any other week starts from
+	 * its saved edits, which are handed back in 'loaded' for the page to adopt.
+	 *
+	 * 'stamp' identifies the saved state when the result is exactly that — no
+	 * unsaved edits — which is what makes such a sheet cacheable.
+	 */
+	private static function with_saved( $range, $mine, $known ) {
+		$known  = is_array( $known ) ? array_map( 'strval', $known ) : array();
+		$weeks  = self::range_weeks( $range );
+		$rows   = TTCC_Zmanim_Storage::get_week_edits( $weeks );
+		$out    = array( 'lines' => array(), 'notes' => array() );
+		$saved  = array( 'lines' => array(), 'notes' => array() );
+		$loaded = array();
+		$stamp  = array();
+
+		foreach ( $weeks as $week ) {
+			$row = isset( $rows[ $week ] ) ? $rows[ $week ] : null;
+			if ( $row ) {
+				$stamp[] = $week . ':' . $row['rev'];
+				$saved['lines'] += $row['edits']['lines'];
+				$saved['notes'] += $row['edits']['notes'];
+			}
+			if ( ! in_array( $week, $known, true ) ) {
+				$loaded[ $week ] = $row ? self::public_week( $row ) : null;
+				if ( $row ) {
+					$out['lines'] += $row['edits']['lines'];
+					$out['notes'] += $row['edits']['notes'];
+				}
+			}
+		}
+		foreach ( array( 'lines', 'notes' ) as $part ) {
+			foreach ( $mine[ $part ] as $key => $val ) {
+				if ( in_array( self::key_week( $key ), $weeks, true ) ) {
+					$out[ $part ][ $key ] = $val;
+				}
+			}
+		}
+		$out['loaded'] = $loaded;
+		$out['stamp']  = ( self::canonical( array( $out['lines'], $out['notes'] ) ) === self::canonical( array( $saved['lines'], $saved['notes'] ) ) )
+			? 'w' . implode( ',', $stamp )
+			: '';
+		return $out;
+	}
+
+	/** Order-independent JSON, for comparing two edit sets. */
+	private static function canonical( $value ) {
+		$sort = function ( $v ) use ( &$sort ) {
+			if ( ! is_array( $v ) ) {
+				return $v;
+			}
+			if ( array_keys( $v ) !== range( 0, count( $v ) - 1 ) ) {
+				ksort( $v );
+			}
+			return array_map( $sort, $v );
+		};
+		return (string) wp_json_encode( $sort( $value ) );
+	}
+
+	/** A saved week as the page sees it. Names only go to signed-in visitors. */
+	private static function public_week( $row ) {
+		$named    = is_user_logged_in();
+		$versions = array();
+		foreach ( $row['history'] as $h ) {
+			$versions[] = array(
+				'rev'   => (int) $h['rev'],
+				'at'    => (string) $h['at'],
+				'by'    => $named ? (string) $h['by'] : '',
+				'count' => count( (array) $h['edits']['lines'] ) + count( (array) $h['edits']['notes'] ),
+			);
+		}
+		return array(
+			'rev'      => $row['rev'],
+			'at'       => $row['updated_at'],
+			'by'       => $named ? $row['updated_by'] : '',
+			'lines'    => (object) $row['edits']['lines'],
+			'notes'    => (object) $row['edits']['notes'],
+			'versions' => $versions,
+		);
+	}
+
+	/**
+	 * Save changes: {"changes":{"lines":{key:edit|null},"notes":{key:edit|null}}}.
+	 * Only what changed is sent; null puts a line back to its calculated state.
+	 * Returns every touched week as now stored, other people's edits included.
+	 */
+	public static function rest_save( WP_REST_Request $req ) {
+		$throttled = self::throttle( 'save', self::THROTTLE_SAVE );
+		if ( is_wp_error( $throttled ) ) {
+			return $throttled;
+		}
+		$raw   = $req->get_param( 'changes' );
+		$raw   = is_array( $raw ) ? $raw : array();
+		$clean = self::sanitize_overrides( $raw );
+		$weeks = array();
+		foreach ( array( 'lines', 'notes' ) as $part ) {
+			$given = ( isset( $raw[ $part ] ) && is_array( $raw[ $part ] ) ) ? array_slice( $raw[ $part ], 0, self::MAX_LINE_EDITS, true ) : array();
+			foreach ( $given as $key => $val ) {
+				$key = (string) $key;
+				$ok  = ( 'lines' === $part ) ? self::is_scoped_line_key( $key ) : self::is_block_key( $key );
+				if ( ! $ok ) {
+					continue;
+				}
+				$date = substr( $key, strpos( $key, ':' ) + 1, 10 );
+				if ( ! wp_checkdate( (int) substr( $date, 5, 2 ), (int) substr( $date, 8, 2 ), (int) substr( $date, 0, 4 ), $date )
+					|| ! TTCC_Zmanim_Shabbos::in_window( $date ) ) {
+					continue;
+				}
+				if ( null === $val ) {
+					$weeks[ self::key_week( $key ) ][ $part ][ $key ] = null;
+				} elseif ( isset( $clean[ $part ][ $key ] ) ) {
+					$weeks[ self::key_week( $key ) ][ $part ][ $key ] = $clean[ $part ][ $key ];
+				}
+			}
+		}
+		if ( ! $weeks || count( $weeks ) > 60 ) {
+			return new WP_Error( 'ttcc_nothing', __( 'There was nothing to save.', 'ttcc-zmanim' ), array( 'status' => 400 ) );
+		}
+
+		$user = wp_get_current_user();
+		$by   = ( $user && $user->exists() ) ? $user->display_name : '';
+		$out  = array();
+		foreach ( $weeks as $week => $change ) {
+			$row = TTCC_Zmanim_Storage::update_week_edits(
+				$week,
+				function ( $edits ) use ( $change ) {
+					foreach ( $change as $part => $items ) {
+						foreach ( $items as $key => $val ) {
+							if ( null === $val ) {
+								unset( $edits[ $part ][ $key ] );
+							} else {
+								$edits[ $part ][ $key ] = $val;
+							}
+						}
+						$edits[ $part ] = array_slice( $edits[ $part ], 0, self::MAX_LINE_EDITS, true );
+					}
+					return $edits;
+				},
+				$by
+			);
+			if ( ! $row ) {
+				return new WP_Error( 'ttcc_save', __( 'The changes could not be saved. Please try again.', 'ttcc-zmanim' ), array( 'status' => 503 ) );
+			}
+			$out[ $week ] = self::public_week( $row );
+		}
+		return rest_ensure_response( array( 'saved' => $out ) );
+	}
+
+	/** Weeks that have saved changes, for the "reopen" list. */
+	public static function rest_saved() {
+		$out = array();
+		foreach ( TTCC_Zmanim_Storage::list_week_edits() as $row ) {
+			$out[] = array(
+				'week'  => $row['week'],
+				'at'    => $row['updated_at'],
+				'by'    => is_user_logged_in() ? $row['updated_by'] : '',
+				'count' => count( $row['edits']['lines'] ) + count( $row['edits']['notes'] ),
+			);
+		}
+		return rest_ensure_response( array( 'weeks' => $out ) );
+	}
+
+	/** An earlier version of a week, for the page to load as unsaved changes. */
+	public static function rest_version( WP_REST_Request $req ) {
+		$week = (string) $req->get_param( 'week' );
+		$rows = preg_match( '/^\d{4}-\d{2}-\d{2}$/', $week ) ? TTCC_Zmanim_Storage::get_week_edits( array( $week ) ) : array();
+		foreach ( isset( $rows[ $week ] ) ? $rows[ $week ]['history'] : array() as $h ) {
+			if ( (int) $h['rev'] === (int) $req->get_param( 'rev' ) ) {
+				return rest_ensure_response( array(
+					'lines' => (object) $h['edits']['lines'],
+					'notes' => (object) $h['edits']['notes'],
+				) );
+			}
+		}
+		return new WP_Error( 'ttcc_no_version', __( 'That version is no longer kept.', 'ttcc-zmanim' ), array( 'status' => 404 ) );
 	}
 
 	/**
@@ -746,13 +1041,32 @@ class TTCC_Zmanim_Generator {
 		return array( 'days' => $days );
 	}
 
-	/** {"suppress":true} or {"time":"HH:MM"} — anything else is dropped. */
+	/** {"suppress":true}, or {"time":"HH:MM"} and/or {"day_spec":"Mon. & Wed."}. */
 	private static function sanitize_line_edit( $val ) {
 		if ( ! empty( $val['suppress'] ) ) {
 			return array( 'suppress' => true );
 		}
 		$time = self::sanitize_time( isset( $val['time'] ) ? $val['time'] : '' );
-		return ( '' === $time ) ? null : array( 'time' => $time );
+		$days = self::sanitize_day_spec( isset( $val['day_spec'] ) ? $val['day_spec'] : '' );
+		$line = array();
+		if ( '' !== $time ) {
+			$line['time'] = $time;
+		}
+		if ( '' !== $days ) {
+			$line['day_spec'] = $days;
+		}
+		return $line ? $line : null;
+	}
+
+	/**
+	 * A printed day range ("Mon.–Wed., Fri."), or '' if it is not one the engine
+	 * can read back (engine/assemble.py expand_day_spec).
+	 */
+	private static function sanitize_day_spec( $value ) {
+		$day  = '(?:Sun\.|Mon\.|Tues\.|Wed\.|Thurs\.|Fri\.)';
+		$part = $day . '(?:(?: & |–)' . $day . ')?';
+		$value = trim( (string) $value );
+		return preg_match( '/^' . $part . '(?:, ' . $part . ')*$/u', $value ) ? $value : '';
 	}
 
 	/** A manually added line, rebuilt field by field (never passed through). */
@@ -818,15 +1132,15 @@ class TTCC_Zmanim_Generator {
 	// --- caching + throttling -------------------------------------------------
 
 	/**
-	 * Cache key for an UNEDITED sheet, or '' when the visitor has edits (those
-	 * are one-off and never cached). Saved-sheet ids/timestamps are folded in, so
+	 * Cache key for a sheet with no UNSAVED edits, or '' when the visitor has some
+	 * (those are one-off and never cached — see with_saved). Saved-sheet ids/timestamps are folded in, so
 	 * an admin re-saving a week invalidates the front-end copy immediately.
 	 */
 	private static function cache_key( $bucket, $range, $overrides ) {
-		if ( ! empty( $overrides['lines'] ) || ! empty( $overrides['notes'] ) ) {
+		if ( '' === $overrides['stamp'] ) {
 			return '';
 		}
-		$stamp = array();
+		$stamp = array( $overrides['stamp'] );
 		foreach ( TTCC_Zmanim_Storage::find_all_overlapping( $range['start'], $range['end'] ) as $sheet ) {
 			$stamp[] = $sheet['id'] . '@' . $sheet['updated_at'];
 		}

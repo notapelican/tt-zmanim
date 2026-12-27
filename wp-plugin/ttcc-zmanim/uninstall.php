@@ -13,6 +13,7 @@ global $wpdb;
 $tables = array(
 	$wpdb->prefix . 'ttcc_timesheets',
 	$wpdb->prefix . 'ttcc_profile_sets',
+	$wpdb->prefix . 'ttcc_week_edits',
 );
 foreach ( $tables as $t ) {
 	// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- table names are internal constants.
@@ -21,6 +22,7 @@ foreach ( $tables as $t ) {
 
 delete_option( 'ttcc_zmanim_settings' );
 delete_option( 'ttcc_zmanim_presets' );
+delete_option( 'ttcc_zmanim_db' );
 
 // Remove persistent last-good public caches (option keys prefixed ttcc_lastgood_).
 // phpcs:ignore WordPress.DB.DirectDatabaseQuery
