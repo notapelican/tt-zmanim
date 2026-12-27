@@ -47,11 +47,13 @@ class TTCC_Zmanim_Generator {
 	/** Rendered-sheet cache (unedited sheets only). */
 	const CACHE_TTL = 30 * MINUTE_IN_SECONDS;
 
-	/** Per-IP throttle: builds (preview / WhatsApp), file exports, and in-page
-	 * image views per window. Viewing has its own budget so browsing the share
-	 * shapes on screen can never use up the download allowance. */
+	/** Per-IP throttle: builds (preview / WhatsApp), file exports, and pictures
+	 * made ready for a phone's share sheet. The page fetches the weeks around the
+	 * one on screen ahead of time, so a build budget covers a few per visit; a
+	 * build is engine work only, no browser. Sharing has its own budget so that
+	 * opening the Send screen can never use up the download allowance. */
 	const THROTTLE_WINDOW = 600;
-	const THROTTLE_BUILD  = 150;
+	const THROTTLE_BUILD  = 300;
 	const THROTTLE_EXPORT = 30;
 	const THROTTLE_VIEW   = 60;
 	const THROTTLE_SAVE   = 60;
@@ -133,13 +135,14 @@ class TTCC_Zmanim_Generator {
 	public static function register_assets() {
 		wp_register_style(
 			'ttcc-generator-fonts',
-			'https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700&family=Assistant:wght@400;600;700&display=swap',
+			'https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400..700&display=swap',
 			array(),
 			null // phpcs:ignore WordPress.WP.EnqueuedResourceParameters.MissingVersion -- Google Fonts URL is versioned by its query args.
 		);
 		wp_register_style( 'ttcc-generator', TTCC_ZMANIM_URL . 'public/css/generator.css', array( 'ttcc-generator-fonts' ), TTCC_ZMANIM_VERSION );
 		wp_register_script( 'ttcc-day-times', TTCC_ZMANIM_URL . 'public/js/day-times.js', array(), TTCC_ZMANIM_VERSION, true );
-		wp_register_script( 'ttcc-generator', TTCC_ZMANIM_URL . 'public/js/generator.js', array( 'ttcc-day-times' ), TTCC_ZMANIM_VERSION, true );
+		wp_register_script( 'ttcc-share-canvas', TTCC_ZMANIM_URL . 'public/js/share-canvas.js', array(), TTCC_ZMANIM_VERSION, true );
+		wp_register_script( 'ttcc-generator', TTCC_ZMANIM_URL . 'public/js/generator.js', array( 'ttcc-day-times', 'ttcc-share-canvas' ), TTCC_ZMANIM_VERSION, true );
 	}
 
 	// --- shortcode ------------------------------------------------------------
@@ -147,14 +150,13 @@ class TTCC_Zmanim_Generator {
 	/**
 	 * [ttcc_generator] — the generator UI.
 	 *
-	 * Attributes: title, eyebrow, footer, weeks (initial 1..MAX_WEEKS),
+	 * Attributes: title (its name for screen readers), footer, weeks (initial 1..MAX_WEEKS),
 	 * style (classic|modern initial choice).
 	 */
 	public static function shortcode( $atts ) {
 		$atts = shortcode_atts(
 			array(
 				'title'   => __( 'Timesheet generator', 'ttcc-zmanim' ),
-				'eyebrow' => __( 'Tzemach Tzedek Community Centre', 'ttcc-zmanim' ),
 				'footer'  => __( "Times are calculated by the TTCC zmanim engine according to the Alter Rebbe's zmanim. Check the sheet before it is published.", 'ttcc-zmanim' ),
 				'weeks'   => '1',
 				'style'   => 'classic',
@@ -191,153 +193,194 @@ class TTCC_Zmanim_Generator {
 
 		ob_start();
 		?>
-<div class="ttcc-gen" id="<?php echo esc_attr( $uid ); ?>">
+<div class="ttcc-gen" id="<?php echo esc_attr( $uid ); ?>" data-screen="home">
 	<div class="tg-card">
-		<header class="tg-head">
-			<div>
-				<?php if ( $atts['eyebrow'] ) : ?>
-					<p class="tg-eyebrow"><?php echo esc_html( $atts['eyebrow'] ); ?></p>
-				<?php endif; ?>
-				<h2 class="tg-title"><?php echo esc_html( $atts['title'] ); ?></h2>
-			</div>
-			<div class="tg-summary" data-role="summary" role="status" aria-live="polite"></div>
-		</header>
-
-		<section class="tg-wa" data-role="wa" hidden aria-label="<?php esc_attr_e( 'WhatsApp broadcast text', 'ttcc-zmanim' ); ?>">
-			<div class="tg-wa-head">
-				<h3 class="tg-wa-title"><?php esc_html_e( 'WhatsApp broadcast', 'ttcc-zmanim' ); ?></h3>
-				<span class="tg-status" data-role="wa-status" role="status" aria-live="polite"></span>
-				<span class="tg-spacer"></span>
-				<button type="button" class="tg-wa-btn" data-role="wa-copy"><?php esc_html_e( 'Copy text', 'ttcc-zmanim' ); ?></button>
-				<a class="tg-mini" data-role="wa-open" href="#" target="_blank" rel="noopener noreferrer" hidden><?php esc_html_e( 'Open in WhatsApp', 'ttcc-zmanim' ); ?></a>
-				<button type="button" class="tg-mini" data-role="wa-close"><?php esc_html_e( 'Close', 'ttcc-zmanim' ); ?></button>
-			</div>
-			<textarea class="tg-wa-text" data-role="wa-text" rows="16" spellcheck="false"></textarea>
-			<p class="tg-wa-hint"><?php esc_html_e( 'Essential minyan times only. Paste into WhatsApp — the *asterisks* become bold.', 'ttcc-zmanim' ); ?></p>
-		</section>
-
 		<div class="tg-body">
-			<div class="tg-side">
+		<div class="tg-panel">
 
-			<div class="tg-savebar" data-role="savebar" hidden>
-				<span class="tg-save-state" data-role="save-state" role="status" aria-live="polite"></span>
-				<button type="button" class="tg-mini" data-role="discard" hidden><?php esc_html_e( 'Discard', 'ttcc-zmanim' ); ?></button>
-				<button type="button" class="tg-primary" data-role="save" hidden><?php esc_html_e( 'Save changes', 'ttcc-zmanim' ); ?></button>
-			</div>
-
-			<div class="tg-controls">
-				<div class="tg-field">
-					<span class="tg-label" id="<?php echo esc_attr( $uid ); ?>-wk"><?php esc_html_e( 'Starting (any day — runs to Shabbos)', 'ttcc-zmanim' ); ?></span>
-					<div class="tg-weekpick">
-						<button type="button" class="tg-step" data-nav="-1" data-busy-disable
-							aria-label="<?php esc_attr_e( 'Previous week', 'ttcc-zmanim' ); ?>">&lsaquo;</button>
-						<input type="date" data-role="start" data-busy-disable
-							aria-labelledby="<?php echo esc_attr( $uid ); ?>-wk" />
-						<button type="button" class="tg-step" data-nav="1" data-busy-disable
-							aria-label="<?php esc_attr_e( 'Next week', 'ttcc-zmanim' ); ?>">&rsaquo;</button>
-					</div>
-					<button type="button" class="tg-link" data-role="today" data-busy-disable><?php esc_html_e( 'Jump to this week', 'ttcc-zmanim' ); ?></button>
-				</div>
-
-				<div class="tg-field">
-					<span class="tg-label"><?php esc_html_e( 'Weeks on the sheet', 'ttcc-zmanim' ); ?></span>
-					<div class="tg-seg tg-seg-weeks" role="group" aria-label="<?php esc_attr_e( 'Number of weeks', 'ttcc-zmanim' ); ?>">
-						<?php for ( $i = 1; $i <= self::MAX_WEEKS; $i++ ) : ?>
-							<button type="button" data-weeks="<?php echo esc_attr( $i ); ?>" data-busy-disable
-								aria-pressed="<?php echo $i === $weeks ? 'true' : 'false'; ?>"><?php echo esc_html( $i ); ?></button>
-						<?php endfor; ?>
-					</div>
-				</div>
-
-				<div class="tg-field">
-					<span class="tg-label"><?php esc_html_e( 'Minyan times', 'ttcc-zmanim' ); ?></span>
-					<div class="tg-seg" role="group" aria-label="<?php esc_attr_e( 'Minyan times', 'ttcc-zmanim' ); ?>">
-						<button type="button" data-schedule="regular" data-busy-disable aria-pressed="false"><?php esc_html_e( 'Regular', 'ttcc-zmanim' ); ?></button>
-						<button type="button" data-schedule="holiday" data-busy-disable aria-pressed="false"><?php esc_html_e( 'Holiday', 'ttcc-zmanim' ); ?></button>
-					</div>
-					<span class="tg-field-hint" data-role="schedule-hint"></span>
-				</div>
-
-				<div class="tg-field">
-					<span class="tg-label"><?php esc_html_e( 'Pages', 'ttcc-zmanim' ); ?></span>
-					<div class="tg-seg" role="group" aria-label="<?php esc_attr_e( 'Page layout', 'ttcc-zmanim' ); ?>">
-						<button type="button" data-layout="" data-busy-disable aria-pressed="true"
-							title="<?php esc_attr_e( 'The normal sheets: one week per page (or 4-up for a run of weeks).', 'ttcc-zmanim' ); ?>"><?php esc_html_e( 'Weekly', 'ttcc-zmanim' ); ?></button>
-						<button type="button" data-layout="flow" data-busy-disable aria-pressed="false"
-							title="<?php esc_attr_e( 'Everything on a single page in two columns — the Tishrei sheet. Classic style only.', 'ttcc-zmanim' ); ?>"><?php esc_html_e( 'One page', 'ttcc-zmanim' ); ?></button>
-					</div>
-				</div>
-				<div class="tg-field">
-					<span class="tg-label"><?php esc_html_e( 'Sheet style', 'ttcc-zmanim' ); ?></span>
-					<div class="tg-seg" role="group" aria-label="<?php esc_attr_e( 'Sheet style', 'ttcc-zmanim' ); ?>">
-						<?php foreach ( array( 'classic' => __( 'Classic', 'ttcc-zmanim' ), 'modern' => __( 'Modern', 'ttcc-zmanim' ) ) as $style => $label ) : ?>
-							<button type="button" data-style="<?php echo esc_attr( $style ); ?>" data-busy-disable
-								aria-pressed="<?php echo $style === $cfg['template'] ? 'true' : 'false'; ?>"><?php echo esc_html( $label ); ?></button>
-						<?php endforeach; ?>
-					</div>
-				</div>
-			</div>
-
-			<div class="tg-actions">
-				<button type="button" class="tg-primary" data-export="pdf" data-busy-disable><?php esc_html_e( 'Download PDF', 'ttcc-zmanim' ); ?></button>
-				<button type="button" class="tg-wa-btn" data-export="png" data-variant="square" data-busy-disable
-					title="<?php esc_attr_e( 'The sheet as printed, centred on a square 1:1 image (2160×2160) with a padded margin — the shape WhatsApp shows in full, in a chat or a status.', 'ttcc-zmanim' ); ?>"><?php esc_html_e( 'WhatsApp image', 'ttcc-zmanim' ); ?></button>
-				<button type="button" class="tg-wa-btn" data-role="wa-show" data-busy-disable><?php esc_html_e( 'WhatsApp text', 'ttcc-zmanim' ); ?></button>
-				<button type="button" data-export="png" data-variant="portrait" data-busy-disable
-					title="<?php esc_attr_e( '3:4 portrait image (2160×2880) for a social post or a noticeboard screen.', 'ttcc-zmanim' ); ?>"><?php esc_html_e( 'Tall image', 'ttcc-zmanim' ); ?></button>
-				<button type="button" data-role="edit-toggle" aria-expanded="false"><?php esc_html_e( 'Add or adjust times', 'ttcc-zmanim' ); ?></button>
-				<button type="button" data-role="saved-toggle" aria-expanded="false"><?php esc_html_e( 'Open a saved week', 'ttcc-zmanim' ); ?></button>
-				<span class="tg-spacer"></span>
-				<span class="tg-status" data-role="status" role="status" aria-live="polite"></span>
-			</div>
-
-			<div class="tg-saved-list" data-role="saved-list" hidden></div>
-			<p class="tg-hint-line" data-role="pages-note" hidden></p>
 			<p class="tg-alert" data-role="alert" role="alert" hidden></p>
 
-			<aside class="tg-editor" data-role="editor" hidden>
-				<div class="tg-editor-head">
-					<h3 class="tg-editor-title"><?php esc_html_e( 'Times on this sheet', 'ttcc-zmanim' ); ?></h3>
-					<button type="button" class="tg-mini is-danger" data-role="reset" hidden><?php esc_html_e( 'Back to calculated times', 'ttcc-zmanim' ); ?></button>
-				</div>
-				<p class="tg-editor-hint"><?php esc_html_e( 'Change a time where it is, or tap a day to give it its own times. Astronomical times are calculated and cannot be edited. Save to keep the changes for whoever opens this week next; they show on this page only, not on the website or the screens.', 'ttcc-zmanim' ); ?></p>
-				<div class="tg-editor-body" data-role="editor-body"></div>
-			</aside>
-
-			</div><!-- /.tg-side -->
-
-			<div class="tg-preview-pane">
-				<div class="tg-preview-bar">
-					<span class="tg-seg tg-seg-view" role="group" aria-label="<?php esc_attr_e( 'What to preview', 'ttcc-zmanim' ); ?>">
-						<?php // Default view: the tall 3:4 share image (see DEFAULT_VIEW in public/js/generator.js). ?>
-						<button type="button" data-view="portrait" aria-pressed="true"
-							title="<?php esc_attr_e( 'The tall 3:4 image, exactly as it will be sent', 'ttcc-zmanim' ); ?>"><?php esc_html_e( 'Tall 3:4', 'ttcc-zmanim' ); ?></button>
-						<button type="button" data-view="square" aria-pressed="false"
-							title="<?php esc_attr_e( 'The square 1:1 image, exactly as it will be sent', 'ttcc-zmanim' ); ?>"><?php esc_html_e( 'Square 1:1', 'ttcc-zmanim' ); ?></button>
-						<button type="button" data-view="sheet" aria-pressed="false"
-							title="<?php esc_attr_e( 'The printed A4 sheet, as the PDF download gives it', 'ttcc-zmanim' ); ?>"><?php esc_html_e( 'Sheet', 'ttcc-zmanim' ); ?></button>
+			<section class="tg-home" aria-label="<?php echo esc_attr( $atts['title'] ); ?>">
+				<div class="tg-weekbar">
+					<button type="button" class="tg-icon-btn" data-nav="-1" aria-label="<?php esc_attr_e( 'Previous week', 'ttcc-zmanim' ); ?>"><svg class="tg-ic" viewBox="0 0 22 22" aria-hidden="true" focusable="false"><path d="M13.5 4.5 7 11l6.5 6.5"></path></svg></button>
+					<span class="tg-datepick">
+						<span data-role="dates" aria-hidden="true"></span>
+						<input type="date" data-role="start" aria-label="<?php esc_attr_e( 'Starting (any day, runs to Shabbos)', 'ttcc-zmanim' ); ?>" />
 					</span>
-					<span class="tg-engine" data-role="engine"></span>
-					<span class="tg-zoom">
-						<button type="button" class="tg-step" data-zoom="-" aria-label="<?php esc_attr_e( 'Zoom out', 'ttcc-zmanim' ); ?>">&minus;</button>
-						<span class="tg-zoom-val" data-role="zoom-val">100%</span>
-						<button type="button" class="tg-step" data-zoom="+" aria-label="<?php esc_attr_e( 'Zoom in', 'ttcc-zmanim' ); ?>">+</button>
-						<button type="button" class="tg-mini" data-zoom="fit"><?php esc_html_e( 'Fit', 'ttcc-zmanim' ); ?></button>
-					</span>
+					<button type="button" class="tg-icon-btn" data-nav="1" aria-label="<?php esc_attr_e( 'Next week', 'ttcc-zmanim' ); ?>"><svg class="tg-ic" viewBox="0 0 22 22" aria-hidden="true" focusable="false"><path d="M8.5 4.5 15 11l-6.5 6.5"></path></svg></button>
 				</div>
-				<div class="tg-frame-scroll">
-					<div class="tg-frame" data-role="frame">
-						<iframe class="tg-preview" data-role="preview" title="<?php esc_attr_e( 'Timesheet preview', 'ttcc-zmanim' ); ?>"></iframe>
-						<img class="tg-preview-img" data-role="image" alt="<?php esc_attr_e( 'The share image as it will be sent', 'ttcc-zmanim' ); ?>" hidden />
+				<h2 class="tg-title" data-role="title" aria-live="polite"></h2>
+				<div class="tg-h-row">
+					<h3 class="tg-h"><?php esc_html_e( 'Different this week', 'ttcc-zmanim' ); ?></h3>
+					<button type="button" class="tg-text-btn" data-role="today" hidden><?php esc_html_e( 'Back to today', 'ttcc-zmanim' ); ?></button>
+				</div>
+				<dl class="tg-diff" data-role="diff"></dl>
+
+				<?php // The main button deals with whatever the preview is showing: copy an image, download the PDF. ?>
+				<div class="tg-go">
+					<button type="button" class="tg-big" data-role="send-shown"><span data-role="send-label"></span> <svg class="tg-ic" viewBox="0 0 22 22" aria-hidden="true" focusable="false"><path d="M8 8h11v11H8zM14 8V3H3v11h5"></path></svg></button>
+					<div class="tg-pair tg-narrow">
+						<button type="button" class="tg-line-btn" data-go="send"><?php esc_html_e( 'Other ways to send', 'ttcc-zmanim' ); ?></button>
+						<button type="button" class="tg-line-btn" data-go="change"><?php esc_html_e( 'Change a time', 'ttcc-zmanim' ); ?></button>
+						<button type="button" class="tg-line-btn tg-full" data-go="setup"><?php esc_html_e( 'Set up sheet', 'ttcc-zmanim' ); ?></button>
+					</div>
+					<div class="tg-three tg-wide">
+						<button type="button" class="tg-line-btn tg-image-only" data-role="get-shown"><?php esc_html_e( 'Download', 'ttcc-zmanim' ); ?></button>
+						<button type="button" class="tg-line-btn" data-go="text"><?php esc_html_e( 'Text', 'ttcc-zmanim' ); ?></button>
+						<button type="button" class="tg-line-btn tg-image-only" data-export="pdf"><?php esc_html_e( 'PDF', 'ttcc-zmanim' ); ?></button>
+						<button type="button" class="tg-line-btn tg-image-only tg-if-share" data-role="share-shown"><?php esc_html_e( 'Share', 'ttcc-zmanim' ); ?></button>
 					</div>
 				</div>
+			</section>
+
+			<section class="tg-setup" aria-label="<?php esc_attr_e( 'Set up sheet', 'ttcc-zmanim' ); ?>">
+				<header class="tg-bar tg-narrow"><h3><?php esc_html_e( 'Set up sheet', 'ttcc-zmanim' ); ?></h3><button type="button" class="tg-icon-btn" data-go="home" aria-label="<?php esc_attr_e( 'Back to the week', 'ttcc-zmanim' ); ?>"><svg class="tg-ic" viewBox="0 0 22 22" aria-hidden="true" focusable="false"><path d="M5 5l12 12M17 5L5 17"></path></svg></button></header>
+				<div class="tg-setup-change">
+				<h3 class="tg-h"><?php esc_html_e( 'Change it', 'ttcc-zmanim' ); ?></h3>
+				<div class="tg-wrap">
+					<button type="button" class="tg-line-btn tg-wide" data-go="change"><?php esc_html_e( 'Change a time', 'ttcc-zmanim' ); ?></button>
+					<button type="button" class="tg-line-btn" data-add="|+line"><?php esc_html_e( 'Add a line', 'ttcc-zmanim' ); ?></button>
+					<button type="button" class="tg-line-btn" data-add="|+notes"><?php esc_html_e( 'Notes', 'ttcc-zmanim' ); ?></button>
+					<button type="button" class="tg-line-btn tg-saved-btn" data-go="saved"><?php esc_html_e( 'Saved weeks', 'ttcc-zmanim' ); ?></button>
+				</div>
+				</div>
+				<div>
+				<h3 class="tg-h tg-wide"><?php esc_html_e( 'This sheet', 'ttcc-zmanim' ); ?></h3>
+				<div class="tg-sets-grid">
+					<label class="tg-set-row"><span><?php esc_html_e( 'Weeks', 'ttcc-zmanim' ); ?></span>
+						<select data-set="weeks">
+							<?php for ( $i = 1; $i <= self::MAX_WEEKS; $i++ ) : ?>
+								<option value="<?php echo esc_attr( $i ); ?>"><?php echo esc_html( $i ); ?></option>
+							<?php endfor; ?>
+						</select></label>
+					<label class="tg-set-row"><span><?php esc_html_e( 'Minyanim', 'ttcc-zmanim' ); ?></span>
+						<select data-role="schedule">
+							<option value="regular"><?php esc_html_e( 'Regular', 'ttcc-zmanim' ); ?></option>
+							<option value="holiday"><?php esc_html_e( 'Holiday', 'ttcc-zmanim' ); ?></option>
+							<option value="some"><?php esc_html_e( 'Holiday some days', 'ttcc-zmanim' ); ?></option>
+						</select></label>
+					<label class="tg-set-row"><span><?php esc_html_e( 'Pages', 'ttcc-zmanim' ); ?></span>
+						<select data-set="layout">
+							<option value=""><?php esc_html_e( 'Weekly', 'ttcc-zmanim' ); ?></option>
+							<option value="flow"><?php esc_html_e( 'One page', 'ttcc-zmanim' ); ?></option>
+						</select></label>
+					<label class="tg-set-row"><span><?php esc_html_e( 'Style', 'ttcc-zmanim' ); ?></span>
+						<select data-set="template">
+							<option value="classic"><?php esc_html_e( 'Classic', 'ttcc-zmanim' ); ?></option>
+							<option value="modern"><?php esc_html_e( 'Modern', 'ttcc-zmanim' ); ?></option>
+						</select></label>
+				</div>
+				<p class="tg-hint"><?php esc_html_e( 'Holiday adds the 9:15am Shacharis, Mon. to Fri. One page puts everything on a single sheet, as for Tishrei, in the Classic style.', 'ttcc-zmanim' ); ?></p>
+				</div>
+			</section>
+
+			<section class="tg-send">
+				<header class="tg-bar"><h3 data-name="<?php esc_attr_e( 'Send %s as', 'ttcc-zmanim' ); ?>"></h3><button type="button" class="tg-icon-btn" data-go="home" aria-label="<?php esc_attr_e( 'Back to the week', 'ttcc-zmanim' ); ?>"><svg class="tg-ic" viewBox="0 0 22 22" aria-hidden="true" focusable="false"><path d="M5 5l12 12M17 5L5 17"></path></svg></button></header>
+				<div class="tg-band is-navy">
+					<div class="tg-band-text">
+						<button type="button" class="tg-band-main" data-copy="portrait"><?php esc_html_e( 'Tall image', 'ttcc-zmanim' ); ?></button>
+						<p><?php esc_html_e( 'Tap to copy', 'ttcc-zmanim' ); ?></p>
+						<div class="tg-band-more">
+							<button type="button" class="tg-text-btn" data-export="png" data-variant="portrait"><?php esc_html_e( 'Download', 'ttcc-zmanim' ); ?></button>
+							<button type="button" class="tg-text-btn tg-if-share" data-share="portrait"><?php esc_html_e( 'Share', 'ttcc-zmanim' ); ?></button>
+						</div>
+						<p class="tg-hint" data-role="pages-note" hidden></p>
+					</div>
+					<span class="tg-mini-sheet" data-mini="portrait"></span>
+				</div>
+				<div class="tg-band is-amber">
+					<div class="tg-band-text">
+						<button type="button" class="tg-band-main" data-go="text"><?php esc_html_e( 'WhatsApp text', 'ttcc-zmanim' ); ?></button>
+						<p><?php esc_html_e( 'Copy it, or open in WhatsApp', 'ttcc-zmanim' ); ?></p>
+					</div>
+					<span class="tg-wa-mini" data-role="wa-mini" aria-hidden="true"></span>
+				</div>
+				<div class="tg-band is-sky">
+					<div class="tg-band-text">
+						<button type="button" class="tg-band-main" data-copy="square"><?php esc_html_e( 'Square image', 'ttcc-zmanim' ); ?></button>
+						<p><?php esc_html_e( 'Tap to copy. A chat shows it whole.', 'ttcc-zmanim' ); ?></p>
+						<div class="tg-band-more">
+							<button type="button" class="tg-text-btn" data-export="png" data-variant="square"><?php esc_html_e( 'Download', 'ttcc-zmanim' ); ?></button>
+							<button type="button" class="tg-text-btn tg-if-share" data-share="square"><?php esc_html_e( 'Share', 'ttcc-zmanim' ); ?></button>
+						</div>
+					</div>
+					<span class="tg-mini-sheet" data-mini="square"></span>
+				</div>
+				<div class="tg-band is-white">
+					<div class="tg-band-text">
+						<button type="button" class="tg-band-main" data-export="pdf"><?php esc_html_e( 'PDF', 'ttcc-zmanim' ); ?></button>
+						<p><?php esc_html_e( 'A4, to print or email', 'ttcc-zmanim' ); ?></p>
+					</div>
+					<span class="tg-mini-sheet" data-mini="sheet"></span>
+				</div>
+			</section>
+
+			<section class="tg-text" aria-label="<?php esc_attr_e( 'WhatsApp text', 'ttcc-zmanim' ); ?>">
+				<header class="tg-bar"><h3><?php esc_html_e( 'WhatsApp text', 'ttcc-zmanim' ); ?></h3><button type="button" class="tg-icon-btn" data-go="home" aria-label="<?php esc_attr_e( 'Back to the week', 'ttcc-zmanim' ); ?>"><svg class="tg-ic" viewBox="0 0 22 22" aria-hidden="true" focusable="false"><path d="M5 5l12 12M17 5L5 17"></path></svg></button></header>
+				<div class="tg-text-in">
+					<textarea data-role="wa-text" rows="14" spellcheck="false" aria-label="<?php esc_attr_e( 'The message, which you can edit before copying', 'ttcc-zmanim' ); ?>"></textarea>
+					<p class="tg-hint"><?php esc_html_e( 'Essential minyan times only. The *asterisks* become bold in WhatsApp.', 'ttcc-zmanim' ); ?></p>
+					<div class="tg-pair">
+						<button type="button" class="tg-solid-btn" data-role="wa-copy"><?php esc_html_e( 'Copy text', 'ttcc-zmanim' ); ?></button>
+						<a class="tg-line-btn" data-role="wa-open" href="#" target="_blank" rel="noopener noreferrer" hidden><?php esc_html_e( 'Open in WhatsApp', 'ttcc-zmanim' ); ?></a>
+					</div>
+					<p class="tg-hint" data-role="wa-status" role="status" aria-live="polite"></p>
+				</div>
+			</section>
+
+			<section class="tg-change" aria-label="<?php esc_attr_e( 'Change a time', 'ttcc-zmanim' ); ?>">
+				<header class="tg-bar"><h3><?php esc_html_e( 'What\'s changing?', 'ttcc-zmanim' ); ?></h3><button type="button" class="tg-icon-btn" data-go="home" aria-label="<?php esc_attr_e( 'Back to the week', 'ttcc-zmanim' ); ?>"><svg class="tg-ic" viewBox="0 0 22 22" aria-hidden="true" focusable="false"><path d="M5 5l12 12M17 5L5 17"></path></svg></button></header>
+				<nav class="tg-jump" data-role="jump" aria-label="<?php esc_attr_e( 'Weeks and days on this sheet', 'ttcc-zmanim' ); ?>" hidden></nav>
+				<div data-role="editor-body"></div>
+				<p class="tg-hint"><?php esc_html_e( 'Astronomical times are calculated and cannot be changed. Saved changes show for whoever opens this week here next, not on the website or the screens.', 'ttcc-zmanim' ); ?></p>
+				<button type="button" class="tg-line-btn tg-reset" data-role="reset" hidden><?php esc_html_e( 'Put everything back to calculated', 'ttcc-zmanim' ); ?></button>
+			</section>
+
+			<section class="tg-saved" aria-label="<?php esc_attr_e( 'Saved weeks', 'ttcc-zmanim' ); ?>">
+				<header class="tg-bar"><h3><?php esc_html_e( 'Saved weeks', 'ttcc-zmanim' ); ?></h3><button type="button" class="tg-icon-btn" data-go="home" aria-label="<?php esc_attr_e( 'Back to the week', 'ttcc-zmanim' ); ?>"><svg class="tg-ic" viewBox="0 0 22 22" aria-hidden="true" focusable="false"><path d="M5 5l12 12M17 5L5 17"></path></svg></button></header>
+				<div class="tg-saved-list" data-role="saved-list"></div>
+			</section>
+
+			<div class="tg-savebar" data-role="savebar" hidden>
+				<span class="tg-sr" data-role="save-state" role="status" aria-live="polite"></span>
+				<button type="button" class="tg-line-btn" data-role="discard"><?php esc_html_e( 'Discard', 'ttcc-zmanim' ); ?></button>
+				<button type="button" class="tg-solid-btn" data-role="save"></button>
 			</div>
+		</div><!-- /.tg-panel -->
+
+		<div class="tg-pane"><div class="tg-pane-in">
+			<div class="tg-pane-bar">
+				<div class="tg-seg" role="group" aria-label="<?php esc_attr_e( 'What to preview', 'ttcc-zmanim' ); ?>">
+					<?php // Default view: the tall 3:4 share image (see DEFAULT_VIEW in public/js/generator.js). ?>
+					<button type="button" data-view="portrait" aria-pressed="true"><?php esc_html_e( 'Tall', 'ttcc-zmanim' ); ?></button>
+					<button type="button" data-view="square" aria-pressed="false"><?php esc_html_e( 'Square', 'ttcc-zmanim' ); ?></button>
+					<button type="button" data-view="sheet" aria-pressed="false"><?php esc_html_e( 'A4', 'ttcc-zmanim' ); ?></button>
+				</div>
+				<div class="tg-zoom">
+					<button type="button" class="tg-zoom-btn" data-zoom="-" aria-label="<?php esc_attr_e( 'Zoom out', 'ttcc-zmanim' ); ?>">&minus;</button>
+					<button type="button" class="tg-zoom-btn tg-zoom-fit" data-zoom="fit" aria-label="<?php esc_attr_e( 'Fit the sheet to the screen', 'ttcc-zmanim' ); ?>"><span data-role="zoom-val">100%</span></button>
+					<button type="button" class="tg-zoom-btn" data-zoom="+" aria-label="<?php esc_attr_e( 'Zoom in', 'ttcc-zmanim' ); ?>">+</button>
+				</div>
+			</div>
+			<p class="tg-hint" data-role="pages-note" hidden></p>
+			<p class="tg-hint"><?php esc_html_e( 'Tap a time on the sheet to change it.', 'ttcc-zmanim' ); ?></p>
+			<div class="tg-frame-scroll">
+				<div class="tg-frame" data-role="frame">
+					<iframe class="tg-preview" data-role="preview" title="<?php esc_attr_e( 'Timesheet preview', 'ttcc-zmanim' ); ?>"></iframe>
+				</div>
+			</div>
+		</div></div>
+
+		<aside class="tg-weeks" aria-label="<?php esc_attr_e( 'Other weeks', 'ttcc-zmanim' ); ?>">
+			<h3 class="tg-h"><?php esc_html_e( 'Other weeks', 'ttcc-zmanim' ); ?></h3>
+			<div class="tg-weeks-list" data-role="weeks-list"></div>
+			<button type="button" class="tg-line-btn" data-go="saved"><?php esc_html_e( 'Saved weeks', 'ttcc-zmanim' ); ?></button>
+		</aside>
 		</div>
 
-		<?php if ( $atts['footer'] ) : ?>
-			<footer class="tg-foot"><?php echo esc_html( $atts['footer'] ); ?></footer>
-		<?php endif; ?>
+		<footer class="tg-foot"><?php echo esc_html( $atts['footer'] ); ?> <span data-role="engine"></span></footer>
 	</div>
+	<div class="tg-toast" data-role="status" role="status" aria-live="polite"></div>
 </div>
 <script type="application/json" class="ttcc-gen-config"><?php
 	echo wp_json_encode( $cfg, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON_HEX_TAG-encoded.
@@ -349,8 +392,6 @@ class TTCC_Zmanim_Generator {
 	/** Strings the front-end script needs (it renders the editor client-side). */
 	private static function i18n() {
 		return array(
-			'week'                  => __( 'week', 'ttcc-zmanim' ),
-			'weeks'                 => __( 'weeks', 'ttcc-zmanim' ),
 			'working'               => __( 'Working…', 'ttcc-zmanim' ),
 			'building'              => __( 'Building the sheet…', 'ttcc-zmanim' ),
 			'buildingText'          => __( 'Building the message…', 'ttcc-zmanim' ),
@@ -360,28 +401,25 @@ class TTCC_Zmanim_Generator {
 			'previewFailed'         => __( 'The sheet could not be built.', 'ttcc-zmanim' ),
 			'textFailed'            => __( 'The message could not be built.', 'ttcc-zmanim' ),
 			'throttled'             => __( 'Too many sheets in a short time — please wait a minute and try again.', 'ttcc-zmanim' ),
-			'showEditor'            => __( 'Add or adjust times', 'ttcc-zmanim' ),
-			'hideEditor'            => __( 'Hide the editor', 'ttcc-zmanim' ),
 			/* translators: %d: how many printed sheets (pages) the range needs. */
-			'squarePartial'         => __( 'This range fills %d sheets — the WhatsApp image shows the first one. The PDF has all of them.', 'ttcc-zmanim' ),
+			'squarePartial'         => __( 'This range fills %d sheets. The images show the first; the PDF has them all.', 'ttcc-zmanim' ),
 			'nothingToEdit'         => __( 'Nothing to edit for this range yet.', 'ttcc-zmanim' ),
 			'notes'                 => __( 'Notes', 'ttcc-zmanim' ),
 			'noteText'              => __( 'Note text', 'ttcc-zmanim' ),
-			'addNote'               => __( '+ Add a note', 'ttcc-zmanim' ),
+			'addNote'               => __( 'Add a note', 'ttcc-zmanim' ),
 			'removeNote'            => __( 'Remove this note', 'ttcc-zmanim' ),
-			'addLine'               => __( '+ Add a line', 'ttcc-zmanim' ),
+			'addLine'               => __( 'Add a line', 'ttcc-zmanim' ),
 			'add'                   => __( 'Add', 'ttcc-zmanim' ),
 			'cancel'                => __( 'Cancel', 'ttcc-zmanim' ),
-			'removeLine'            => __( 'Hide', 'ttcc-zmanim' ),
+			'removeLine'            => __( 'Hide this line', 'ttcc-zmanim' ),
 			'restoreLine'           => __( 'Restore', 'ttcc-zmanim' ),
 			'hiddenLines'           => __( 'Hidden lines', 'ttcc-zmanim' ),
-			'deleteLine'            => __( 'Delete', 'ttcc-zmanim' ),
-			'revert'                => __( 'Revert', 'ttcc-zmanim' ),
-			'revertHint'            => __( 'Back to the calculated time', 'ttcc-zmanim' ),
+			'deleteLine'            => __( 'Delete this line', 'ttcc-zmanim' ),
+			'revert'                => __( 'Back to calculated', 'ttcc-zmanim' ),
 			'time'                  => __( 'Time', 'ttcc-zmanim' ),
 			'noTime'                => __( ' No time', 'ttcc-zmanim' ),
 			'section'               => __( 'Section', 'ttcc-zmanim' ),
-			'newSection'            => __( '＋ New section…', 'ttcc-zmanim' ),
+			'newSection'            => __( 'New section…', 'ttcc-zmanim' ),
 			'newSectionPlaceholder' => __( 'New section heading', 'ttcc-zmanim' ),
 			'labelPlaceholder'      => __( 'Label — e.g. Special Mincha', 'ttcc-zmanim' ),
 			'daysPlaceholder'       => __( 'Days (optional) — e.g. Wed.', 'ttcc-zmanim' ),
@@ -391,17 +429,15 @@ class TTCC_Zmanim_Generator {
 			'schoolHolidays'        => __( 'School holidays', 'ttcc-zmanim' ),
 			'schoolAll'             => __( 'All week', 'ttcc-zmanim' ),
 			'schoolNone'            => __( 'None', 'ttcc-zmanim' ),
-			'schoolHint'            => __( 'Adds the 9:15am Shacharis on the ticked days.', 'ttcc-zmanim' ),
-			'tagAdjusted'           => __( 'adjusted', 'ttcc-zmanim' ),
+			'schoolHint'            => __( 'Adds the 9:15am Shacharis on the days you pick. Tap a day to switch it.', 'ttcc-zmanim' ),
+			'tagAdjusted'           => __( 'changed', 'ttcc-zmanim' ),
 			'tagAdded'              => __( 'added', 'ttcc-zmanim' ),
-			'tagZman'               => __( 'Calculated from the zmanim — not editable', 'ttcc-zmanim' ),
 			'copied'                => __( 'Copied!', 'ttcc-zmanim' ),
 			'confirmReset'          => __( 'Put every line on this sheet back to its calculated time?', 'ttcc-zmanim' ),
 			'confirmDiscard'        => __( 'Discard the changes you have not saved?', 'ttcc-zmanim' ),
 			'saving'                => __( 'Saving…', 'ttcc-zmanim' ),
 			'saveFailed'            => __( 'Your changes were not saved.', 'ttcc-zmanim' ),
-			/* translators: %d: number of changes. */
-			'unsaved'               => __( 'Unsaved changes: %d', 'ttcc-zmanim' ),
+			'unsaved'               => __( 'Changes not saved yet.', 'ttcc-zmanim' ),
 			/* translators: %s: date and time. */
 			'savedAt'               => __( 'Saved %s', 'ttcc-zmanim' ),
 			/* translators: %s: person's name. */
@@ -412,21 +448,44 @@ class TTCC_Zmanim_Generator {
 			'noSaved'               => __( 'No week has saved changes yet.', 'ttcc-zmanim' ),
 			/* translators: %d: number of changes. */
 			'changeCount'           => __( 'changes: %d', 'ttcc-zmanim' ),
-			'scheduleRegular'       => __( 'The usual weekday minyanim.', 'ttcc-zmanim' ),
-			'scheduleHoliday'       => __( 'Adds the 9:15am Shacharis, Mon.–Fri.', 'ttcc-zmanim' ),
-			'scheduleMixed'         => __( 'Some days only — see the editor.', 'ttcc-zmanim' ),
-			/* translators: %s: day, e.g. "Tues.". */
-			'splitDay'              => __( 'Give %s its own times', 'ttcc-zmanim' ),
-			/* translators: %s: day, e.g. "Tues.". */
-			'joinDay'               => __( 'Put %s back to its calculated times', 'ttcc-zmanim' ),
-			'daysHint'              => __( 'Tap a day to give it its own times.', 'ttcc-zmanim' ),
-			'addTime'               => __( '+ Time', 'ttcc-zmanim' ),
+			'addTime'               => __( 'Add a time', 'ttcc-zmanim' ),
 			'removeTime'            => __( 'Remove this time', 'ttcc-zmanim' ),
 			'noMinyan'              => __( 'No minyan', 'ttcc-zmanim' ),
+			'to'                    => __( 'to', 'ttcc-zmanim' ),
+			'note'                  => __( 'Note', 'ttcc-zmanim' ),
+			'shabbos'               => __( 'Shabbos', 'ttcc-zmanim' ),
+			'byHand'                => __( 'By hand', 'ttcc-zmanim' ),
+			'regularWeek'           => __( 'Nothing. A regular week.', 'ttcc-zmanim' ),
+			/* translators: %d: how many more differences there are. */
+			'moreDiff'              => __( 'And %d more, on the sheet.', 'ttcc-zmanim' ),
+			'schoolDiff'            => __( 'School holidays. 9:15am Shacharis added.', 'ttcc-zmanim' ),
+			'saveChanges'           => __( 'Save changes', 'ttcc-zmanim' ),
+			/* translators: %s: "Saved 27 Dec, 14:05 by Name". */
+			'changedSaved'          => __( 'Changed. %s.', 'ttcc-zmanim' ),
+			'savedNow'              => __( 'Saved', 'ttcc-zmanim' ),
+			'typeTime'              => __( 'Press to type a time.', 'ttcc-zmanim' ),
+			/* translators: %d: number of minutes. */
+			'earlier'               => __( '%d minutes earlier', 'ttcc-zmanim' ),
+			/* translators: %d: number of minutes. */
+			'later'                 => __( '%d minutes later', 'ttcc-zmanim' ),
+			'allDays'               => __( 'All days', 'ttcc-zmanim' ),
+			'mixedDays'             => __( 'These days differ now. A change here sets them all.', 'ttcc-zmanim' ),
+			'rest'                  => __( 'The rest of the sheet', 'ttcc-zmanim' ),
+			/* translators: %s: the calculated time. */
+			'backTo'                => __( 'Back to %s', 'ttcc-zmanim' ),
+			'copyPortrait'          => __( 'Copy tall image', 'ttcc-zmanim' ),
+			'copySquare'            => __( 'Copy square image', 'ttcc-zmanim' ),
+			'getPortrait'           => __( 'Download tall image', 'ttcc-zmanim' ),
+			'getSquare'             => __( 'Download square image', 'ttcc-zmanim' ),
+			'getSheet'              => __( 'Download PDF', 'ttcc-zmanim' ),
+			'copying'               => __( 'Copying the image…', 'ttcc-zmanim' ),
+			'imageCopied'           => __( 'Image copied. Paste it into WhatsApp.', 'ttcc-zmanim' ),
+			'cannotCopy'            => __( 'This browser would not copy the image, so it is downloading instead.', 'ttcc-zmanim' ),
+			'tapAgain'              => __( 'Ready. Tap once more to send it.', 'ttcc-zmanim' ),
 			/* translators: %1$s: zman name, %2$s: its time. */
-			'earlierThan'           => __( 'earlier than %1$s (%2$s) — allowed, but please check.', 'ttcc-zmanim' ),
+			'earlierThan'           => __( 'Earlier than %1$s (%2$s). Allowed, but please check.', 'ttcc-zmanim' ),
 			/* translators: %1$s: zman name, %2$s: its time. */
-			'laterThan'             => __( 'later than %1$s (%2$s) — allowed, but please check.', 'ttcc-zmanim' ),
+			'laterThan'             => __( 'Later than %1$s (%2$s). Allowed, but please check.', 'ttcc-zmanim' ),
 		);
 	}
 
@@ -575,9 +634,9 @@ class TTCC_Zmanim_Generator {
 		$known     = isset( $_POST['known'] ) ? json_decode( wp_unslash( $_POST['known'] ), true ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- compared against computed dates in with_saved().
 		$overrides = self::with_saved( $range, self::sanitize_overrides( $decoded ), $known );
 
-		// An inline request is the page previewing the image rather than the
-		// visitor saving it: same render, its own budget, and shown rather than
-		// offered as a file.
+		// An inline request is the page getting the picture ready for the phone's
+		// share sheet rather than the visitor downloading it: same render, its own
+		// budget, and handed over rather than offered as a file.
 		$inline    = ! empty( $_POST['inline'] );
 		$throttled = $inline
 			? self::throttle( 'view', self::THROTTLE_VIEW )

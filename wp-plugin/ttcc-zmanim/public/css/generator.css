@@ -1,821 +1,422 @@
 /*
  * Front-end timesheet generator ([ttcc_generator]).
  *
- * Everything is scoped under .ttcc-gen and sets its own box-sizing/typography,
- * so a host theme's form and button rules cannot bleed in. The sheet itself
- * renders inside an isolated iframe (srcdoc) and keeps its own house-style CSS —
- * these rules only style the chrome around it.
+ * Flat fields of the shul's amber and navy, with the parsha as the headline. The
+ * sheet itself renders inside isolated iframes (srcdoc) and keeps its own
+ * house-style CSS; these rules only style what is around it.
+ *
+ * Everything is scoped under .ttcc-gen, doubled so that a page builder's global
+ * button and heading rules cannot win.
+ *
+ * Layout follows the container, not the window (the page may be in a narrow
+ * column). 860px is where the panel and the sheet stand side by side: keep it in
+ * step with WIDE in public/js/generator.js.
  */
 
 .ttcc-gen {
-	--tg-ink: #16192a;
-	--tg-ink-soft: #5c6379;
-	--tg-ink-faint: #8b91a4;
-	--tg-line: #e2e5ec;
-	--tg-line-soft: #eef0f5;
-	--tg-surface: #fff;
-	--tg-raised: #f7f8fb;
-	--tg-canvas: #eceef4;
-	--tg-navy: #141d33;
-	--tg-navy-2: #1e2b4a;
-	--tg-flame: #e3a83b;
-	--tg-flame-ink: #8d6414;
-	--tg-rose: #b4453a;
-	--tg-wa: #128c7e;
-	--tg-radius: 16px;
-	--tg-radius-sm: 10px;
-	--tg-shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 14px 32px -18px rgba(16, 24, 40, .28);
-	--tg-focus: 0 0 0 3px rgba(227, 168, 59, .45);
+	--navy: #141d33;
+	--navy-line: #56617d;
+	--navy-soft: #cfd5e4;
+	--amber: #eeb040;
+	--sky: #cfd8e8;
+	--white: #fff;
+	--rust: #7d1f10;
+	--gut: 20px;
 
-	font-family: 'Assistant', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-	font-size: 16px;
-	line-height: 1.45;
-	color: var(--tg-ink);
+	container-type: inline-size;
+	font-family: 'Space Grotesk', 'Helvetica Neue', Arial, sans-serif;
+	font-size: 17px;
+	line-height: 1.35;
+	color: var(--navy);
 	width: 100%;
-	max-width: 1250px;
+	max-width: 1400px;
 	margin: 0 auto;
 	-webkit-text-size-adjust: 100%;
 }
+.ttcc-gen.ttcc-gen *,
+.ttcc-gen.ttcc-gen *::before,
+.ttcc-gen.ttcc-gen *::after { box-sizing: border-box; min-width: 0; }
+.ttcc-gen.ttcc-gen [hidden] { display: none !important; }
 
-.ttcc-gen *,
-.ttcc-gen *::before,
-.ttcc-gen *::after { box-sizing: border-box; }
+/* --- base ----------------------------------------------------------------- */
 
-.ttcc-gen [hidden] { display: none !important; }
-
-/* --- shell ---------------------------------------------------------------- */
-
-.ttcc-gen .tg-card {
-	background: var(--tg-surface);
-	border: 1px solid var(--tg-line);
-	border-radius: var(--tg-radius);
-	box-shadow: var(--tg-shadow);
-	overflow: hidden;
-}
-
-.ttcc-gen .tg-head {
-	display: flex;
-	align-items: flex-end;
-	justify-content: space-between;
-	gap: 16px;
-	flex-wrap: wrap;
-	padding: 22px 26px 20px;
-	background: linear-gradient(105deg, var(--tg-navy-2) 0%, var(--tg-navy) 62%);
-	color: #f6f2e9;
-}
-
-.ttcc-gen .tg-eyebrow {
-	font-size: 11.5px;
-	font-weight: 700;
-	letter-spacing: .18em;
-	text-transform: uppercase;
-	color: var(--tg-flame);
-	margin: 0 0 4px;
-}
-
-.ttcc-gen .tg-title {
-	font-family: 'Montserrat', 'Assistant', ui-sans-serif, system-ui, sans-serif;
-	font-size: 25px;
-	font-weight: 700;
-	line-height: 1.15;
+.ttcc-gen.ttcc-gen h2,
+.ttcc-gen.ttcc-gen h3,
+.ttcc-gen.ttcc-gen h4,
+.ttcc-gen.ttcc-gen h5,
+.ttcc-gen.ttcc-gen p,
+.ttcc-gen.ttcc-gen dl,
+.ttcc-gen.ttcc-gen dt,
+.ttcc-gen.ttcc-gen dd {
 	margin: 0;
-	color: #f6f2e9;
-}
-
-.ttcc-gen .tg-summary {
-	font-size: 13.5px;
-	color: #c3cade;
-	text-align: right;
-	max-width: 44ch;
-}
-
-.ttcc-gen .tg-summary b { color: var(--tg-flame); font-weight: 600; }
-
-/* --- controls ------------------------------------------------------------- */
-
-.ttcc-gen .tg-controls {
-	display: flex;
-	align-items: flex-end;
-	gap: 22px;
-	flex-wrap: wrap;
-	padding: 18px 26px;
-	border-bottom: 1px solid var(--tg-line-soft);
-}
-
-.ttcc-gen .tg-field { display: flex; flex-direction: column; gap: 7px; }
-.ttcc-gen .tg-field-go { margin-left: auto; }
-
-.ttcc-gen .tg-label {
-	font-size: 11.5px;
-	font-weight: 700;
-	letter-spacing: .09em;
-	text-transform: uppercase;
-	color: var(--tg-ink-faint);
-}
-
-.ttcc-gen .tg-weekpick { display: flex; align-items: center; gap: 6px; }
-
-.ttcc-gen input[type="date"],
-.ttcc-gen input[type="text"],
-.ttcc-gen input[type="time"],
-.ttcc-gen select,
-.ttcc-gen textarea {
+	padding: 0;
 	font-family: inherit;
-	font-size: 15px;
-	color: var(--tg-ink);
-	background: var(--tg-surface);
-	border: 1px solid var(--tg-line);
-	border-radius: var(--tg-radius-sm);
-	padding: 9px 11px;
+	color: inherit;
+	letter-spacing: normal;
+	text-transform: none;
+}
+.ttcc-gen.ttcc-gen button,
+.ttcc-gen.ttcc-gen a,
+.ttcc-gen.ttcc-gen input,
+.ttcc-gen.ttcc-gen select,
+.ttcc-gen.ttcc-gen textarea {
 	margin: 0;
-	min-height: 42px;
+	font-family: inherit;
+	font-size: 17px;
+	line-height: 1.25;
+	letter-spacing: normal;
+	text-transform: none;
+	text-decoration: none;
+	color: inherit;
+	border-radius: 0;
+	box-shadow: none;
 	max-width: 100%;
 }
-
-.ttcc-gen textarea { min-height: 0; line-height: 1.4; resize: vertical; }
-
-.ttcc-gen input:focus-visible,
-.ttcc-gen select:focus-visible,
-.ttcc-gen textarea:focus-visible,
-.ttcc-gen button:focus-visible {
-	outline: none;
-	border-color: var(--tg-flame);
-	box-shadow: var(--tg-focus);
-}
-
-.ttcc-gen input[type="date"] { min-width: 158px; }
-
-/* Buttons ------------------------------------------------------------------ */
-
-.ttcc-gen button {
-	font-family: inherit;
-	font-size: 14.5px;
+.ttcc-gen.ttcc-gen button {
 	font-weight: 600;
-	color: var(--tg-ink);
-	background: var(--tg-surface);
-	border: 1px solid var(--tg-line);
-	border-radius: var(--tg-radius-sm);
-	padding: 10px 15px;
-	min-height: 42px;
-	cursor: pointer;
-	transition: background .14s, border-color .14s, color .14s, transform .1s;
-	text-align: center;
-	white-space: nowrap;
-}
-
-.ttcc-gen button:hover:not(:disabled) { border-color: #c9cede; background: var(--tg-raised); }
-.ttcc-gen button:active:not(:disabled) { transform: translateY(1px); }
-.ttcc-gen button:disabled { opacity: .5; cursor: not-allowed; }
-
-.ttcc-gen .tg-primary {
-	background: var(--tg-navy);
-	border-color: var(--tg-navy);
-	color: #fff;
-	padding: 10px 22px;
-}
-.ttcc-gen .tg-primary:hover:not(:disabled) { background: var(--tg-navy-2); border-color: var(--tg-navy-2); }
-
-.ttcc-gen .tg-wa-btn { background: var(--tg-wa); border-color: var(--tg-wa); color: #fff; }
-.ttcc-gen .tg-wa-btn:hover:not(:disabled) { background: #0f7a6d; border-color: #0f7a6d; }
-
-.ttcc-gen .tg-step {
-	min-width: 42px;
-	padding: 10px 12px;
-	font-size: 17px;
-	line-height: 1;
-	color: var(--tg-ink-soft);
-}
-
-.ttcc-gen .tg-link {
 	background: none;
-	border: none;
+	border: 0;
 	padding: 0;
-	min-height: 0;
-	font-size: 13px;
-	font-weight: 600;
-	color: var(--tg-flame-ink);
-	text-decoration: underline;
-	text-underline-offset: 2px;
-	align-self: flex-start;
+	cursor: pointer;
+	touch-action: manipulation;
+	-webkit-tap-highlight-color: transparent;
 }
-.ttcc-gen .tg-link:hover:not(:disabled) { background: none; color: var(--tg-ink); }
+.ttcc-gen.ttcc-gen button:disabled { opacity: .5; cursor: default; }
+.ttcc-gen.ttcc-gen :focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+.ttcc-gen .tg-ic { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; flex: none; }
+.ttcc-gen .tg-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-/* Segmented control ------------------------------------------------------- */
+/* --- buttons and fields ---------------------------------------------------- */
 
-.ttcc-gen .tg-seg {
-	display: inline-flex;
-	background: var(--tg-raised);
-	border: 1px solid var(--tg-line);
-	border-radius: var(--tg-radius-sm);
-	padding: 3px;
-	gap: 3px;
-}
+.ttcc-gen.ttcc-gen .tg-icon-btn { flex: none; width: 48px; height: 48px; display: grid; place-items: center; }
 
-.ttcc-gen .tg-seg button {
-	border: none;
-	background: none;
-	border-radius: 7px;
-	padding: 7px 15px;
-	min-height: 34px;
-	font-size: 14px;
-	color: var(--tg-ink-soft);
-	box-shadow: none;
-}
-.ttcc-gen .tg-seg button:hover:not([aria-pressed="true"]) { background: rgba(20, 29, 51, .06); }
-.ttcc-gen .tg-seg button[aria-pressed="true"] {
-	background: var(--tg-navy);
-	color: #fff;
-	box-shadow: 0 1px 3px rgba(16, 24, 40, .2);
-}
-.ttcc-gen .tg-seg-weeks button { min-width: 44px; }
-
-/* --- action bar ----------------------------------------------------------- */
-
-.ttcc-gen .tg-actions {
+.ttcc-gen.ttcc-gen .tg-big {
 	display: flex;
 	align-items: center;
-	gap: 10px;
-	flex-wrap: wrap;
-	padding: 14px 26px;
-	background: var(--tg-raised);
-	border-bottom: 1px solid var(--tg-line-soft);
+	justify-content: space-between;
+	gap: 12px;
+	width: 100%;
+	min-height: 68px;
+	padding: 10px 20px;
+	background: var(--navy);
+	color: var(--white);
+	font-size: 24px;
+	font-weight: 700;
+	text-align: left;
+}
+.ttcc-gen .tg-big .tg-ic { width: 30px; height: 30px; }
+
+.ttcc-gen.ttcc-gen .tg-line-btn,
+.ttcc-gen.ttcc-gen .tg-solid-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 48px;
+	padding: 8px 14px;
+	border: 2px solid currentColor;
+	font-size: 16px;
+	font-weight: 600;
+	text-align: center;
+}
+.ttcc-gen.ttcc-gen .tg-solid-btn { background: var(--navy); border-color: var(--navy); color: var(--white); font-weight: 700; }
+.ttcc-gen.ttcc-gen .tg-text-btn { min-height: 44px; font-size: 16px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+
+@media (hover: hover) {
+	.ttcc-gen.ttcc-gen .tg-line-btn:hover:not(:disabled),
+	.ttcc-gen.ttcc-gen .tg-icon-btn:hover,
+	.ttcc-gen.ttcc-gen .tg-item:not(.is-open) > .tg-item-head:hover { background: rgba(127, 140, 170, .22); }
+	.ttcc-gen.ttcc-gen .tg-big:hover,
+	.ttcc-gen.ttcc-gen .tg-solid-btn:hover { background: #26345a; }
+}
+.ttcc-gen.ttcc-gen button:active:not(:disabled) { opacity: .72; }
+
+.ttcc-gen .tg-pair,
+.ttcc-gen .tg-three { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ttcc-gen .tg-three { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+.ttcc-gen .tg-wrap,
+.ttcc-gen .tg-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.ttcc-gen.ttcc-gen input[type="text"],
+.ttcc-gen.ttcc-gen input[type="time"],
+.ttcc-gen.ttcc-gen textarea,
+.ttcc-gen.ttcc-gen .tg-add-form select,
+.ttcc-gen.ttcc-gen .tg-versions {
+	width: 100%;
+	min-height: 48px;
+	padding: 8px 12px;
+	background: var(--white);
+	color: var(--navy);
+	border: 2px solid var(--navy);
+}
+.ttcc-gen.ttcc-gen input[type="checkbox"] { width: 22px; height: 22px; flex: none; accent-color: var(--navy); }
+
+.ttcc-gen.ttcc-gen .tg-h { font-size: 20px; font-weight: 700; line-height: 1.2; }
+.ttcc-gen.ttcc-gen .tg-hint { font-size: 15px; line-height: 1.4; }
+.ttcc-gen.ttcc-gen .tg-hint:empty,
+.ttcc-gen.ttcc-gen .tg-warn:empty { display: none; }
+
+/* --- shell: one column, one screen at a time -------------------------------- */
+
+.ttcc-gen .tg-card { overflow: clip; background: var(--navy); }
+.ttcc-gen .tg-body { display: flex; flex-direction: column; }
+/* The panel dissolves here, so that the save bar can stay at the foot of the
+   window for as long as any of the card is on screen. */
+.ttcc-gen .tg-panel { display: contents; }
+.ttcc-gen .tg-panel > section { display: none; }
+.ttcc-gen[data-screen="setup"] .tg-panel > .tg-setup { display: flex; flex-direction: column; }
+.ttcc-gen[data-screen="home"] .tg-home,
+.ttcc-gen[data-screen="setup"] .tg-setup,
+.ttcc-gen[data-screen="send"] .tg-send,
+.ttcc-gen[data-screen="text"] .tg-text,
+.ttcc-gen[data-screen="change"] .tg-change,
+.ttcc-gen[data-screen="saved"] .tg-saved { display: block; }
+.ttcc-gen:not([data-screen="home"]) .tg-pane { display: none; }
+.ttcc-gen .tg-weeks,
+.ttcc-gen.ttcc-gen .tg-wide { display: none; }
+
+.ttcc-gen.ttcc-gen .tg-alert { background: var(--white); color: var(--rust); padding: 14px var(--gut); font-size: 16px; font-weight: 500; }
+
+.ttcc-gen .tg-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 64px; padding: 8px 6px 8px var(--gut); }
+.ttcc-gen.ttcc-gen .tg-bar h3 { font-size: 22px; font-weight: 700; line-height: 1.15; }
+
+/* --- home ------------------------------------------------------------------- */
+
+.ttcc-gen .tg-home,
+.ttcc-gen .tg-setup { background: var(--amber); }
+.ttcc-gen .tg-home { padding: 6px var(--gut) 20px; }
+
+.ttcc-gen .tg-weekbar { display: flex; align-items: center; margin: 0 -14px 4px; min-height: 52px; }
+.ttcc-gen .tg-datepick { position: relative; flex: 1; min-height: 48px; display: grid; place-items: center; font-weight: 600; }
+.ttcc-gen .tg-datepick:focus-within { outline: 3px solid currentColor; outline-offset: -3px; }
+.ttcc-gen .tg-datepick > span { white-space: nowrap; border-bottom: 2px solid currentColor; }
+/* The real date field, laid over the words: a press opens the device's own picker. */
+.ttcc-gen.ttcc-gen .tg-datepick input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0; opacity: 0; border: 0; cursor: pointer; }
+
+.ttcc-gen.ttcc-gen .tg-title { margin: 4px 0 8px -.04em; min-height: 84px; font-size: 92px; line-height: .94; font-weight: 700; letter-spacing: -.055em; transition: opacity .12s; }
+.ttcc-gen .tg-title span { display: table; white-space: nowrap; padding-right: .06em; }
+.ttcc-gen.is-busy .tg-title,
+.ttcc-gen.is-busy .tg-diff,
+.ttcc-gen.is-busy .tg-frame { opacity: .4; }
+
+.ttcc-gen .tg-h-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.ttcc-gen.ttcc-gen .tg-diff dd.is-alone { grid-column: 1 / -1; }
+.ttcc-gen.ttcc-gen .tg-diff { display: grid; grid-template-columns: minmax(84px, max-content) minmax(0, 1fr); gap: 8px 18px; margin: 0 0 20px; }
+.ttcc-gen.ttcc-gen .tg-diff dt { font-weight: 700; max-width: 116px; }
+.ttcc-gen.ttcc-gen .tg-diff dd { font-weight: 400; }
+
+.ttcc-gen .tg-go { display: grid; gap: 8px; }
+.ttcc-gen .tg-pair > .tg-full { grid-column: 1 / -1; }
+
+/* --- set up ----------------------------------------------------------------- */
+
+.ttcc-gen .tg-setup { padding-bottom: 8px; }
+.ttcc-gen .tg-setup > .tg-setup-change { order: 1; }
+.ttcc-gen .tg-setup > :not(.tg-bar) { margin-left: var(--gut); margin-right: var(--gut); }
+.ttcc-gen .tg-sets-grid { display: grid; gap: 0 24px; }
+.ttcc-gen .tg-set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 2px solid var(--navy); }
+.ttcc-gen.ttcc-gen .tg-set-row select {
+	flex: 1;
+	min-height: 52px;
+	padding: 4px 24px 4px 4px;
+	border: 0;
+	background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%23141d33' stroke-width='2.2'%3E%3Cpath d='m3 5 4 4 4-4'/%3E%3C/svg%3E") no-repeat right center;
+	appearance: none;
+	-webkit-appearance: none;
+	font-weight: 700;
+	text-align: right;
+	text-align-last: right;
+	text-overflow: ellipsis;
+	cursor: pointer;
+}
+.ttcc-gen.ttcc-gen .tg-set-row option { background: var(--white); color: var(--navy); }
+.ttcc-gen.ttcc-gen .tg-setup .tg-hint { margin: 12px 0 24px; }
+.ttcc-gen .tg-setup .tg-wrap { margin: 12px 0 28px; }
+
+
+/* --- send -------------------------------------------------------------------- */
+
+.ttcc-gen .tg-send { background: var(--white); }
+.ttcc-gen .tg-band { position: relative; display: flex; gap: 14px; min-height: 168px; padding-left: var(--gut); overflow: hidden; }
+.ttcc-gen .tg-band.is-navy { background: var(--navy); color: var(--white); min-height: 268px; }
+.ttcc-gen .tg-band.is-amber { background: var(--amber); }
+.ttcc-gen .tg-band.is-sky { background: var(--sky); }
+.ttcc-gen .tg-band-text { flex: 1; align-self: center; padding: 18px 0; }
+.ttcc-gen.ttcc-gen .tg-band-main { font-size: 29px; font-weight: 700; line-height: 1.08; letter-spacing: -.03em; text-align: left; }
+/* The whole band is the button. */
+.ttcc-gen.ttcc-gen .tg-band-main::after { content: ""; position: absolute; inset: 0; }
+.ttcc-gen.ttcc-gen .tg-band-main:focus-visible { outline: 0; }
+.ttcc-gen.ttcc-gen .tg-band-main:focus-visible::after { outline: 3px solid currentColor; outline-offset: -6px; }
+.ttcc-gen.ttcc-gen .tg-band-text p { margin-top: 6px; font-size: 16px; }
+.ttcc-gen.ttcc-gen .tg-band .tg-text-btn { position: relative; z-index: 1; margin-top: 4px; }
+.ttcc-gen.ttcc-gen:not(.can-share) .tg-if-share { display: none; }
+.ttcc-gen .tg-mini-sheet { display: block; flex: none; width: 43%; max-width: 230px; aspect-ratio: 3 / 4; overflow: hidden; background: var(--white); pointer-events: none; }
+.ttcc-gen .tg-mini-sheet iframe { display: block; border: 0; max-width: none; transform-origin: 0 0; }
+.ttcc-gen .tg-band .tg-mini-sheet { align-self: flex-start; margin-top: 22px; }
+.ttcc-gen .tg-band.is-navy .tg-mini-sheet { width: 54%; align-self: flex-start; margin: 24px -10px 0 0; }
+.ttcc-gen .tg-mini-sheet[data-mini="square"] { aspect-ratio: 1; }
+.ttcc-gen .tg-band-more { display: flex; gap: 16px; }
+.ttcc-gen .tg-wa-mini { flex: none; width: 43%; max-width: 230px; margin-top: 22px; padding: 11px; background: var(--white); font: 11px/16px Arial, sans-serif; white-space: pre-line; overflow: hidden; height: 146px; pointer-events: none; }
+
+/* --- WhatsApp text ------------------------------------------------------------ */
+
+.ttcc-gen .tg-text { background: var(--sky); }
+.ttcc-gen .tg-text-in { display: grid; gap: 12px; padding: 0 var(--gut) 24px; }
+.ttcc-gen.ttcc-gen .tg-text textarea { font: 16px/1.45 Arial, sans-serif; min-height: 340px; resize: vertical; }
+
+/* --- change a time ------------------------------------------------------------- */
+
+.ttcc-gen .tg-change,
+.ttcc-gen .tg-saved { background: var(--navy); color: var(--white); padding-bottom: 24px; }
+.ttcc-gen.ttcc-gen .tg-change > .tg-hint { margin: 20px var(--gut) 14px; color: var(--navy-soft); }
+.ttcc-gen.ttcc-gen .tg-reset { margin: 0 var(--gut); }
+
+.ttcc-gen .tg-jump { display: flex; gap: 6px; overflow-x: auto; padding: 0 var(--gut) 12px; }
+.ttcc-gen.ttcc-gen .tg-jump button { flex: none; min-height: 44px; }
+.ttcc-gen .tg-block { scroll-margin-top: 0; }
+.ttcc-gen.ttcc-gen .tg-block-title { padding: 24px var(--gut) 6px; font-size: 30px; font-weight: 700; letter-spacing: -.03em; line-height: 1.1; color: var(--amber); }
+.ttcc-gen.ttcc-gen .tg-section { padding: 18px var(--gut) 8px; font-size: 15px; font-weight: 500; line-height: 1.3; color: var(--navy-soft); }
+.ttcc-gen .tg-bar + div .tg-block:first-child > .tg-section:first-child { padding-top: 4px; }
+
+.ttcc-gen .tg-item { border-top: 1px solid var(--navy-line); scroll-margin-top: 12px; }
+.ttcc-gen.ttcc-gen .tg-item-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; width: 100%; min-height: 60px; padding: 10px var(--gut); text-align: left; }
+.ttcc-gen.ttcc-gen .tg-item-head:focus-visible { outline-offset: -5px; }
+.ttcc-gen .tg-item-name { font-size: 20px; line-height: 1.2; }
+.ttcc-gen .tg-item-sum { font-size: 20px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ttcc-gen .tg-item-head.is-long { grid-template-columns: minmax(0, 1fr); }
+.ttcc-gen .tg-item-head.is-long .tg-item-sum { font-size: 16px; font-weight: 400; line-height: 1.4; white-space: pre-line; color: var(--navy-soft); }
+.ttcc-gen .tg-tag { display: inline-block; margin-left: 8px; padding: 1px 7px 2px; background: var(--amber); color: var(--navy); font-size: 14px; font-weight: 600; vertical-align: 2px; }
+
+.ttcc-gen .tg-item.is-open { background: var(--amber); color: var(--navy); border-top-color: var(--amber); }
+.ttcc-gen .tg-item.is-open .tg-item-name { font-size: 24px; font-weight: 700; }
+.ttcc-gen .tg-item.is-open .tg-item-head .tg-item-sum { display: none; }
+.ttcc-gen .tg-item.is-open .tg-tag { background: var(--navy); color: var(--white); }
+.ttcc-gen .tg-item-body > * { display: grid; gap: 12px; padding: 0 var(--gut) 20px; }
+
+.ttcc-gen .tg-daybar { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+.ttcc-gen.ttcc-gen .tg-day { display: block; min-height: 52px; padding: 6px 0; border: 2px solid var(--navy); font-size: 16px; line-height: 1.2; text-align: center; }
+.ttcc-gen .tg-day span { display: block; font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.ttcc-gen .tg-day.is-changed b { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.ttcc-gen.ttcc-gen .tg-day[aria-pressed="true"],
+.ttcc-gen.ttcc-gen .tg-set[aria-pressed="true"] { background: var(--navy); color: var(--white); }
+.ttcc-gen .tg-sets { display: flex; flex-wrap: wrap; gap: 4px; }
+.ttcc-gen.ttcc-gen .tg-set { min-height: 44px; padding: 6px 12px; border: 2px solid var(--navy); font-size: 16px; }
+
+.ttcc-gen .tg-steppers { display: grid; gap: 14px; }
+.ttcc-gen .tg-stepper { display: grid; grid-template-columns: 56px minmax(0, 1fr) 56px; grid-template-rows: 44px 44px; gap: 4px 8px; }
+.ttcc-gen.ttcc-gen .tg-by { border: 2px solid var(--navy); font-size: 18px; font-variant-numeric: tabular-nums; }
+.ttcc-gen .tg-by:nth-child(1) { grid-area: 1 / 1; }
+.ttcc-gen .tg-by:nth-child(2) { grid-area: 2 / 1; }
+.ttcc-gen .tg-by:nth-child(4) { grid-area: 2 / 3; }
+.ttcc-gen .tg-by:nth-child(5) { grid-area: 1 / 3; }
+.ttcc-gen.ttcc-gen .tg-clock { grid-area: 1 / 2 / 3 / 3; font-size: clamp(44px, 15.5cqi, 62px); font-weight: 700; line-height: 1; letter-spacing: -.055em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ttcc-gen .tg-clock small { margin-left: .12em; font-size: 24px; font-weight: 600; letter-spacing: -.02em; }
+.ttcc-gen.ttcc-gen .tg-clock-input[type="time"] { grid-area: 1 / 2 / 3 / 3; height: 100%; font-size: 30px; font-weight: 700; text-align: center; }
+.ttcc-gen.ttcc-gen .tg-stepper-x { grid-column: 1 / -1; justify-self: center; }
+.ttcc-gen.ttcc-gen .tg-warn { padding: 10px 14px; background: var(--navy); color: var(--white); font-size: 16px; font-weight: 500; line-height: 1.35; }
+
+.ttcc-gen .tg-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px var(--gut); border-top: 1px solid var(--navy-line); }
+.ttcc-gen .tg-line-label { text-decoration: line-through; color: var(--navy-soft); }
+.ttcc-gen.ttcc-gen .tg-versions { width: calc(100% - 2 * var(--gut)); margin: 16px var(--gut) 0; }
+
+.ttcc-gen .tg-add-form .tg-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ttcc-gen .tg-add-form .tg-row > input[type="text"],
+.ttcc-gen .tg-add-form .tg-row > select { flex: 1 1 100%; }
+.ttcc-gen.ttcc-gen .tg-add-form .tg-row > input[type="time"] { flex: 0 1 150px; }
+.ttcc-gen .tg-check { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; }
+.ttcc-gen .tg-row-end > button { flex: 1; }
+
+.ttcc-gen .tg-note { display: flex; gap: 10px; align-items: flex-start; }
+.ttcc-gen .tg-note label { display: flex; gap: 12px; padding: 4px 0; font-size: 16px; line-height: 1.4; cursor: pointer; }
+.ttcc-gen.ttcc-gen .tg-note-x { width: 48px; flex: none; font-size: 22px; }
+
+/* --- saved weeks ------------------------------------------------------------- */
+
+.ttcc-gen.ttcc-gen .tg-saved-week { display: block; width: 100%; min-height: 64px; padding: 11px var(--gut); border-top: 1px solid var(--navy-line); text-align: left; }
+.ttcc-gen .tg-saved-week b { display: block; font-size: 20px; }
+.ttcc-gen .tg-saved-week span { font-size: 15px; font-weight: 400; color: var(--navy-soft); }
+.ttcc-gen.ttcc-gen .tg-saved-none,
+.ttcc-gen.ttcc-gen .tg-empty { padding: 8px var(--gut) 24px; }
+
+/* Selects on white, with the same arrow as the set-up ones. */
+.ttcc-gen.ttcc-gen .tg-add-form select,
+.ttcc-gen.ttcc-gen .tg-versions { appearance: none; -webkit-appearance: none; padding-right: 36px; background: var(--white) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%23141d33' stroke-width='2.2'%3E%3Cpath d='m3 5 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 12px center; text-overflow: ellipsis; }
+
+/* --- save bar ----------------------------------------------------------------- */
+
+.ttcc-gen .tg-savebar { order: 9; position: sticky; bottom: 0; z-index: 5; display: grid; grid-template-columns: 1fr 2fr; gap: 8px; padding: 12px var(--gut); background: var(--navy); color: var(--white); border-top: 1px solid var(--navy-line); }
+.ttcc-gen.ttcc-gen .tg-savebar .tg-solid-btn { background: var(--white); border-color: var(--white); color: var(--navy); font-size: 18px; min-height: 52px; }
+
+/* --- the sheet ------------------------------------------------------------------ */
+
+.ttcc-gen .tg-pane { background: var(--sky); padding: 16px var(--gut) 24px; }
+.ttcc-gen .tg-pane-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.ttcc-gen .tg-seg,
+.ttcc-gen .tg-zoom { display: flex; border: 2px solid var(--navy); }
+.ttcc-gen.ttcc-gen .tg-seg button,
+.ttcc-gen.ttcc-gen .tg-zoom-btn { min-height: 44px; min-width: 44px; padding: 0 11px; font-size: 16px; }
+.ttcc-gen.ttcc-gen .tg-seg button[aria-pressed="true"] { background: var(--navy); color: var(--white); }
+.ttcc-gen.ttcc-gen .tg-seg button:focus-visible,
+.ttcc-gen.ttcc-gen .tg-zoom-btn:focus-visible { outline-offset: -5px; }
+.ttcc-gen.ttcc-gen .tg-zoom-fit { padding: 0 2px; min-width: 50px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.ttcc-gen.ttcc-gen .tg-pane .tg-hint { margin: 10px 0; }
+.ttcc-gen .tg-frame-scroll { overflow-x: auto; overflow-y: hidden; }
+.ttcc-gen .tg-frame { margin: 0 auto; background: var(--white); overflow: hidden; transition: opacity .12s; }
+.ttcc-gen .tg-preview { display: block; max-width: none; border: 0; background: var(--white); transform-origin: 0 0; }
+
+.ttcc-gen .tg-foot { padding: 14px var(--gut); font-size: 14px; line-height: 1.45; color: var(--navy-soft); }
+
+.ttcc-gen .tg-toast { position: fixed; left: 50%; bottom: 92px; z-index: 50; transform: translateX(-50%); width: max-content; max-width: min(88vw, 420px); padding: 11px 18px; background: var(--navy); color: var(--white); border: 2px solid var(--white); font-weight: 600; pointer-events: none; }
+.ttcc-gen .tg-toast:empty { display: none; }
+
+/* A short screen still fills the window, so the page does not jump. */
+@container (max-width: 859.98px) {
+	.ttcc-gen .tg-setup,
+	.ttcc-gen .tg-text,
+	.ttcc-gen .tg-saved { min-height: 82vh; }
 }
 
-.ttcc-gen .tg-actions .tg-spacer { flex: 1 1 12px; }
+/* --- side by side ---------------------------------------------------------------- */
 
-.ttcc-gen .tg-status {
-	font-size: 13px;
-	color: var(--tg-ink-soft);
-	min-height: 1em;
+@container (min-width: 860px) {
+	.ttcc-gen .tg-card { --gut: 28px; }
+	.ttcc-gen .tg-body { display: grid; grid-template-columns: minmax(380px, 5fr) minmax(0, 6fr); }
+	.ttcc-gen .tg-panel { display: flex; flex-direction: column; background: var(--navy); }
+	.ttcc-gen .tg-panel > .tg-savebar { order: 0; margin-top: auto; }
+	.ttcc-gen:not([data-screen="home"]) .tg-pane { display: block; }
+	.ttcc-gen[data-screen="home"] .tg-setup { display: block; flex: 1; }
+	.ttcc-gen[data-screen="text"] .tg-text { flex: 1; }
+	.ttcc-gen.ttcc-gen .tg-narrow { display: none; }
+	.ttcc-gen.ttcc-gen .tg-wide { display: block; }
+	.ttcc-gen.ttcc-gen .tg-three.tg-wide { display: grid; }
+	.ttcc-gen.ttcc-gen .tg-line-btn.tg-wide { display: inline-flex; }
+
+	.ttcc-gen .tg-home { padding-top: 16px; }
+	.ttcc-gen .tg-weekbar { justify-content: flex-start; }
+	.ttcc-gen .tg-datepick { flex: none; padding: 0 6px; }
+	.ttcc-gen.ttcc-gen .tg-title { min-height: 110px; }
+	.ttcc-gen .tg-sets-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.ttcc-gen .tg-pane { padding: 24px; }
+	/* Follows the page while a long panel scrolls past it. */
+	.ttcc-gen .tg-pane-in { position: sticky; top: 24px; }
 }
-.ttcc-gen .tg-status.is-busy::before {
-	content: "";
-	display: inline-block;
-	width: 11px;
-	height: 11px;
-	margin-right: 7px;
-	vertical-align: -1px;
-	border: 2px solid rgba(20, 29, 51, .25);
-	border-top-color: var(--tg-flame);
-	border-radius: 50%;
-	animation: tg-spin .7s linear infinite;
+
+@container (min-width: 1160px) {
+	.ttcc-gen .tg-body { grid-template-columns: minmax(420px, 5fr) minmax(0, 6fr) 236px; }
+	.ttcc-gen.ttcc-gen .tg-saved-btn { display: none; }
+	.ttcc-gen .tg-weeks { display: flex; flex-direction: column; gap: 18px; padding: 28px 18px; background: var(--navy); color: var(--white); }
+	.ttcc-gen .tg-weeks-list { display: grid; gap: 18px; }
+	.ttcc-gen.ttcc-gen .tg-week { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; font-weight: 400; }
+	.ttcc-gen .tg-week .tg-mini-sheet { width: 78px; }
+	.ttcc-gen .tg-week-text { flex: 1; font-size: 15px; line-height: 1.3; color: var(--navy-soft); }
+	.ttcc-gen .tg-week-text > * { display: block; }
+	.ttcc-gen .tg-week-text b { font-size: 19px; line-height: 1.15; color: var(--white); overflow-wrap: anywhere; }
+	.ttcc-gen .tg-week.is-waiting .tg-mini-sheet { opacity: .25; }
 }
-@keyframes tg-spin { to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: reduce) {
-	.ttcc-gen .tg-status.is-busy::before { animation-duration: 2.4s; }
-	.ttcc-gen button { transition: none; }
+	.ttcc-gen.ttcc-gen * { transition: none !important; }
 }
 
-.ttcc-gen .tg-hint-line {
-	margin: 0;
-	padding: 10px 26px;
-	font-size: 13px;
-	color: var(--tg-flame-ink);
-	background: #fdf8ee;
-	border-bottom: 1px solid var(--tg-line-soft);
-}
+/* --- access notice ------------------------------------------------------------------ */
 
-.ttcc-gen .tg-alert {
-	margin: 0;
-	padding: 12px 26px;
-	font-size: 14px;
-	background: #fdf3f2;
-	color: #8f2c22;
-	border-bottom: 1px solid #f2d5d1;
-}
-.ttcc-gen .tg-alert b { font-weight: 700; }
-
-/* --- body: controls + editor beside the sheet ----------------------------- */
-
-/* Stacked is the narrow-screen shape and the base: side above preview, with the
-   week picker and buttons in rows. Wide screens turn it on its side below. */
-.ttcc-gen .tg-body {
-	display: grid;
-	grid-template-columns: 1fr;
-	gap: 0;
-	background: var(--tg-canvas);
-}
-
-.ttcc-gen .tg-editor {
-	background: var(--tg-surface);
-	border: 1px solid var(--tg-line);
-	border-radius: 12px;
-	margin: 14px 0 14px 14px;
-	max-height: calc(100vh - 40px);
-	overflow-y: auto;
-	overscroll-behavior: contain;
-	position: sticky;
-	top: 14px;
-	align-self: start;
-}
-
-@media (min-width: 901px) {
-	/* Controls to the LEFT of the sheet rather than stacked above it. Stacked,
-	   the title, week picker and buttons ate ~350px of height before the sheet
-	   even started, which on a laptop left the foot of the sheet — where the
-	   Shabbos times are — below the fold. Beside it, that height goes to the
-	   preview instead: the whole card fits a laptop window, and the controls
-	   stay in view while you look at the sheet. */
-	.ttcc-gen .tg-body { grid-template-columns: minmax(250px, 310px) 1fr; }
-	.ttcc-gen.is-editing .tg-body { grid-template-columns: min(440px, 55%) minmax(0, 1fr); }
-
-	.ttcc-gen .tg-side {
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
-		background: var(--tg-surface);
-		border-right: 1px solid var(--tg-line);
-		/* Its own scroll, so neither a long editor nor a short window stretches
-		   the card past the fold and undoes the point of the rearrangement. The
-		   130px is rough headroom for the card's heading and footnote; it only
-		   bites on windows under ~700px tall, where the controls alone are
-		   otherwise taller than the card is allowed to be. */
-		max-height: calc(100vh - 142px);
-		overflow-y: auto;
-		overscroll-behavior: contain;
-		position: sticky;
-		top: 8px;
-		align-self: start;
-	}
-
-	/* One narrow column: fields and buttons stack and fill the width. */
-	.ttcc-gen .tg-side .tg-controls,
-	.ttcc-gen .tg-side .tg-actions {
-		flex-direction: column;
-		align-items: stretch;
-		padding: 16px 18px;
-	}
-	.ttcc-gen .tg-side .tg-controls { gap: 16px; }
-	.ttcc-gen .tg-side .tg-actions { gap: 8px; background: none; }
-	.ttcc-gen .tg-side .tg-actions .tg-spacer { display: none; }
-	.ttcc-gen .tg-side .tg-actions button { width: 100%; }
-	.ttcc-gen .tg-side .tg-weekpick .tg-step { flex: none; }
-	.ttcc-gen .tg-side .tg-seg { width: 100%; }
-	.ttcc-gen .tg-side .tg-seg button { flex: 1 1 0; min-width: 0; }
-	.ttcc-gen .tg-side .tg-weekpick input[type="date"] { flex: 1; min-width: 0; }
-	.ttcc-gen .tg-side .tg-hint-line,
-	.ttcc-gen .tg-side .tg-alert { padding-left: 18px; padding-right: 18px; }
-
-	/* Already inside the scrolling sidebar; a second sticky box within it just
-	   fights the first. */
-	.ttcc-gen .tg-side .tg-editor {
-		margin: 0;
-		border: 0;
-		border-top: 1px solid var(--tg-line-soft);
-		border-radius: 0;
-		position: static;
-		max-height: none;
-		overflow: visible;
-	}
-}
-
-.ttcc-gen .tg-editor-head {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 10px;
-	padding: 14px 18px 10px;
-	background: var(--tg-surface);
-	border-bottom: 1px solid var(--tg-line-soft);
-}
-
-.ttcc-gen .tg-editor-title { font-size: 14px; font-weight: 700; margin: 0; }
-.ttcc-gen .tg-editor-hint { padding: 4px 18px 0; font-size: 12.5px; color: var(--tg-ink-faint); }
-.ttcc-gen .tg-editor-body { padding: 4px 18px 22px; }
-
-.ttcc-gen .tg-block { margin-top: 18px; }
-.ttcc-gen .tg-block:first-child { margin-top: 10px; }
-
-.ttcc-gen .tg-block-head {
-	display: flex;
-	align-items: baseline;
-	justify-content: space-between;
-	gap: 10px;
-	margin: 0 0 2px;
-	padding-bottom: 7px;
-	border-bottom: 2px solid var(--tg-navy);
-}
-
-.ttcc-gen .tg-block-title {
-	font-family: 'Montserrat', 'Assistant', sans-serif;
-	font-size: 14.5px;
-	font-weight: 700;
-	margin: 0;
-}
-
-/* The add-line button reads as an action, not a row control. */
-.ttcc-gen .tg-add-btn {
-	flex: none;
-	color: var(--tg-flame-ink);
-	border-color: var(--tg-line);
-	background: var(--tg-surface);
-}
-.ttcc-gen .tg-add-btn:hover:not(:disabled) { border-color: var(--tg-flame); background: var(--tg-raised); }
-
-/* Saved / unsaved state: stays in reach at the top of the controls. */
-.ttcc-gen .tg-savebar {
-	position: sticky;
-	top: 0;
-	z-index: 3;
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	padding: 9px 18px;
-	font-size: 13px;
-	color: var(--tg-ink-soft);
-	background: var(--tg-raised);
-	border-bottom: 1px solid var(--tg-line);
-}
-.ttcc-gen .tg-savebar.is-dirty { color: var(--tg-ink); font-weight: 600; box-shadow: inset 3px 0 0 var(--tg-flame); }
-.ttcc-gen .tg-save-state { flex: 1 1 auto; min-width: 0; }
-.ttcc-gen .tg-savebar .tg-primary { padding: 6px 14px; min-height: 34px; font-size: 13.5px; }
-.ttcc-gen .tg-savebar .tg-mini { min-height: 34px; }
-
-.ttcc-gen .tg-field-hint { font-size: 12.5px; color: var(--tg-ink-soft); min-height: 1.45em; }
-
-/* Weeks with saved changes */
-.ttcc-gen .tg-saved-list { display: grid; gap: 6px; padding: 12px 18px; border-bottom: 1px solid var(--tg-line-soft); }
-.ttcc-gen .tg-saved-week { display: block; width: 100%; text-align: left; white-space: normal; padding: 8px 12px; }
-.ttcc-gen .tg-saved-week b { display: block; font-size: 14px; }
-.ttcc-gen .tg-saved-week span,
-.ttcc-gen .tg-saved-none { margin: 0; font-size: 12.5px; font-weight: 400; color: var(--tg-ink-soft); }
-.ttcc-gen .tg-versions { width: 100%; margin: 8px 0 0; min-height: 34px; padding: 5px 9px; font-size: 13px; }
-
-/* A tefilla by day: rows of days that share the same times. */
-.ttcc-gen .tg-days { padding: 8px 0 10px; border-bottom: 1px solid var(--tg-line-soft); }
-.ttcc-gen .tg-days-head { display: flex; align-items: center; gap: 6px; min-height: 30px; }
-.ttcc-gen .tg-days-label { font-size: 14px; font-weight: 700; }
-.ttcc-gen .tg-days-head .tg-mini { margin-left: auto; }
-.ttcc-gen .tg-days-hint { font-size: 12.5px; color: var(--tg-ink-soft); margin: 2px 0; }
-.ttcc-gen .tg-days-row { padding: 7px 0; }
-.ttcc-gen .tg-days-row + .tg-days-row { border-top: 1px dashed var(--tg-line); }
-.ttcc-gen .tg-chips,
-.ttcc-gen .tg-times { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.ttcc-gen .tg-times { margin-top: 6px; }
-.ttcc-gen .tg-chip {
-	font-size: 13px;
-	padding: 4px 9px;
-	min-height: 32px;
-	border-radius: 999px;
-	background: var(--tg-raised);
-}
-.ttcc-gen .tg-chip:disabled { opacity: 1; cursor: default; }
-.ttcc-gen .tg-days-time { display: inline-flex; align-items: center; }
-.ttcc-gen .tg-days-time input[type="time"] {
-	width: 122px;
-	min-height: 38px;
-	padding: 7px 8px;
-	border-radius: var(--tg-radius-sm) 0 0 var(--tg-radius-sm);
-	font-variant-numeric: tabular-nums;
-}
-.ttcc-gen .tg-x {
-	min-height: 38px;
-	min-width: 32px;
-	padding: 0;
-	margin-left: -1px;
-	font-size: 17px;
-	line-height: 1;
-	color: var(--tg-ink-soft);
-	border-radius: 0 var(--tg-radius-sm) var(--tg-radius-sm) 0;
-}
-.ttcc-gen .tg-days-none { font-size: 13px; color: var(--tg-ink-soft); }
-.ttcc-gen .tg-add-time { min-height: 38px; }
-
-/* School holidays: which weekdays of this block get the 9:15am Shacharis. */
-.ttcc-gen .tg-school {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 6px 12px;
-	margin: 8px 0 2px;
-	padding: 8px 10px;
-	background: var(--tg-raised);
-	border: 1px solid var(--tg-line);
-	border-radius: var(--tg-radius-sm);
-	font-size: 13px;
-}
-.ttcc-gen .tg-school-title { font-weight: 700; }
-.ttcc-gen .tg-school-days { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.ttcc-gen .tg-school-day { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; cursor: pointer; }
-.ttcc-gen .tg-school-hint { flex-basis: 100%; font-size: 12px; color: var(--tg-ink-soft); }
-
-.ttcc-gen .tg-section {
-	font-size: 11px;
-	font-weight: 700;
-	letter-spacing: .08em;
-	text-transform: uppercase;
-	color: var(--tg-flame-ink);
-	margin: 14px 0 2px;
-}
-
-.ttcc-gen .tg-line {
-	display: grid;
-	grid-template-columns: 1fr auto auto;
-	grid-template-areas: "label time acts" "warn warn warn";
-	gap: 2px 10px;
-	align-items: center;
-	padding: 7px 0;
-	border-bottom: 1px solid var(--tg-line-soft);
-}
-.ttcc-gen .tg-line.is-off { opacity: .45; }
-
-.ttcc-gen .tg-line-label { grid-area: label; font-size: 14px; }
-.ttcc-gen .tg-line-days { color: var(--tg-ink-faint); font-size: 13px; }
-
-.ttcc-gen .tg-tag {
-	display: inline-block;
-	margin-left: 6px;
-	padding: 1px 7px;
-	border-radius: 999px;
-	font-size: 10.5px;
-	font-weight: 700;
-	letter-spacing: .03em;
-	text-transform: uppercase;
-	vertical-align: 1px;
-	background: var(--tg-line-soft);
-	color: var(--tg-ink-soft);
-}
-.ttcc-gen .tg-tag.is-override { background: #fdf1d6; color: #7a5510; }
-.ttcc-gen .tg-tag.is-manual { background: #e4f4ea; color: #1a6b39; }
-
-.ttcc-gen .tg-line input[type="time"] {
-	grid-area: time;
-	width: 130px;
-	font-variant-numeric: tabular-nums;
-	padding: 7px 9px;
-	min-height: 38px;
-}
-.ttcc-gen .tg-line input[type="time"]:disabled { background: var(--tg-raised); color: var(--tg-ink-faint); }
-
-.ttcc-gen .tg-line-acts { grid-area: acts; display: flex; gap: 6px; justify-content: flex-end; min-width: 54px; }
-
-.ttcc-gen a.tg-mini {
-	display: inline-flex;
-	align-items: center;
-	text-decoration: none;
-	border: 1px solid var(--tg-line);
-	background: var(--tg-surface);
-}
-.ttcc-gen a.tg-mini:hover { border-color: #c9cede; background: var(--tg-raised); }
-
-.ttcc-gen .tg-mini {
-	font-size: 12.5px;
-	font-weight: 600;
-	padding: 5px 10px;
-	min-height: 30px;
-	border-radius: 8px;
-	color: var(--tg-ink-soft);
-}
-.ttcc-gen .tg-mini.is-danger { color: var(--tg-rose); }
-
-.ttcc-gen .tg-warn {
-	grid-area: warn;
-	font-size: 12px;
-	color: var(--tg-rose);
-}
-.ttcc-gen .tg-warn:empty { display: none; }
-
-/* lines the visitor hid — kept listed so they can come back */
-.ttcc-gen .tg-hidden { margin-top: 12px; }
-.ttcc-gen .tg-hidden .tg-line { grid-template-areas: "label acts"; }
-.ttcc-gen .tg-hidden .tg-line-label { text-decoration: line-through; }
-.ttcc-gen .tg-hidden .tg-line-acts { grid-area: acts; }
-
-/* add-line form */
-.ttcc-gen .tg-add-form {
-	display: grid;
-	gap: 8px;
-	margin: 10px 0 4px;
-	padding: 12px;
-	background: var(--tg-raised);
-	border: 1px solid var(--tg-line);
-	border-radius: var(--tg-radius-sm);
-}
-.ttcc-gen .tg-add-form .tg-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-/* The panel is narrow: text fields and selects each take a full row, so only
-   the time and its "No time" toggle ever share one. */
-.ttcc-gen .tg-add-form input[type="text"],
-.ttcc-gen .tg-add-form select { flex: 1 1 100%; min-width: 0; }
-.ttcc-gen .tg-add-form input[type="time"] { width: 138px; }
-.ttcc-gen .tg-add-form .tg-check {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	font-size: 13px;
-	color: var(--tg-ink-soft);
-	white-space: nowrap;
-}
-.ttcc-gen .tg-add-form .tg-row-end { justify-content: flex-end; }
-
-.ttcc-gen input[type="checkbox"] { width: 17px; height: 17px; margin: 0; accent-color: var(--tg-navy); flex: none; }
-
-/* notes */
-.ttcc-gen .tg-notes { margin-top: 14px; }
-.ttcc-gen .tg-note {
-	display: flex;
-	gap: 9px;
-	align-items: flex-start;
-	padding: 6px 0;
-	font-size: 13.5px;
-	color: var(--tg-ink-soft);
-	line-height: 1.4;
-}
-.ttcc-gen .tg-note label { display: flex; gap: 9px; align-items: flex-start; cursor: pointer; }
-.ttcc-gen .tg-note textarea { flex: 1; font-size: 13.5px; }
-
-/* --- preview -------------------------------------------------------------- */
-
-.ttcc-gen .tg-preview-pane { min-width: 0; padding: 14px 18px 22px; }
-
-.ttcc-gen .tg-preview-bar {
-	display: flex;
-	align-items: center;
-	gap: 8px 10px;
-	flex-wrap: wrap;
-	margin-bottom: 10px;
-}
-
-.ttcc-gen .tg-seg-view button { padding: 6px 12px; min-height: 30px; font-size: 13px; }
-
-.ttcc-gen .tg-engine {
-	font-size: 11px;
-	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-	color: var(--tg-ink-faint);
-}
-
-.ttcc-gen .tg-zoom { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-.ttcc-gen .tg-zoom-val {
-	font-size: 12px;
-	font-variant-numeric: tabular-nums;
-	color: var(--tg-ink-soft);
-	min-width: 38px;
-	text-align: center;
-}
-
-.ttcc-gen .tg-frame-scroll { overflow-x: auto; overflow-y: hidden; }
-
-/* JS sizes this to the scaled footprint of the stacked A4 pages, so the pane
-   scrolls naturally and the page ratio is never distorted. */
-.ttcc-gen .tg-frame {
-	background: #fff;
-	border-radius: 6px;
-	box-shadow: 0 2px 10px rgba(16, 24, 40, .18);
-	overflow: hidden;
-	margin: 0 auto;
-}
-
-.ttcc-gen .tg-preview { display: block; border: 0; background: #fff; }
-
-/* A share-image view shows the service's real PNG, so the picture fills the
-   frame exactly — its own white padding is part of the file. */
-.ttcc-gen .tg-preview-img { display: block; width: 100%; height: 100%; background: #fff; }
-
-.ttcc-gen .tg-empty {
-	padding: 60px 20px;
-	text-align: center;
-	color: var(--tg-ink-faint);
-	font-size: 14.5px;
-}
-
-/* --- WhatsApp panel ------------------------------------------------------- */
-
-.ttcc-gen .tg-wa {
-	margin: 0;
-	padding: 18px 26px 22px;
-	border-bottom: 1px solid var(--tg-line-soft);
-	background: var(--tg-surface);
-}
-
-.ttcc-gen .tg-wa-head {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	flex-wrap: wrap;
-	margin-bottom: 10px;
-}
-
-.ttcc-gen .tg-wa-title { font-size: 15px; font-weight: 700; margin: 0; }
-.ttcc-gen .tg-wa-head .tg-spacer { flex: 1 1 8px; }
-
-.ttcc-gen .tg-wa-text {
-	width: 100%;
-	min-height: 300px;
-	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-	font-size: 13px;
-	line-height: 1.55;
-	white-space: pre;
-	overflow-wrap: normal;
-	background: var(--tg-raised);
-}
-
-.ttcc-gen .tg-wa-hint { font-size: 12.5px; color: var(--tg-ink-faint); margin: 8px 0 0; }
-
-/* --- footer --------------------------------------------------------------- */
-
-.ttcc-gen .tg-foot {
-	padding: 12px 26px 14px;
-	font-size: 11.5px;
-	color: var(--tg-ink-faint);
-	background: var(--tg-surface);
-}
-
-/* --- access notice -------------------------------------------------------- */
-
-.ttcc-gen-notice {
-	max-width: 640px;
-	margin: 0 auto;
-	padding: 22px 24px;
-	border: 1px solid #e2e5ec;
-	border-radius: 14px;
-	background: #f7f8fb;
-	color: #5c6379;
-	font-size: 15px;
-	text-align: center;
-}
-
-/* --- responsive ----------------------------------------------------------- */
-
-@media (max-width: 900px) {
-	.ttcc-gen.is-editing .tg-body { grid-template-columns: 1fr; }
-	/* Stacked, the controls read first and the sheet follows — DOM order, so no
-	   `order` juggling. (It used to hoist the preview above the editor, which
-	   now lives in the sidebar with the controls and would drag them below the
-	   sheet.) */
-	.ttcc-gen .tg-editor {
-		border-right: 0;
-		border-bottom: 1px solid var(--tg-line);
-		max-height: none;
-	}
-	.ttcc-gen .tg-head { padding: 18px 18px 16px; }
-	.ttcc-gen .tg-summary { text-align: left; }
-	.ttcc-gen .tg-controls,
-	.ttcc-gen .tg-actions,
-	.ttcc-gen .tg-wa,
-	.ttcc-gen .tg-foot { padding-left: 18px; padding-right: 18px; }
-	.ttcc-gen .tg-hint-line {
-	margin: 0;
-	padding: 10px 26px;
-	font-size: 13px;
-	color: var(--tg-flame-ink);
-	background: #fdf8ee;
-	border-bottom: 1px solid var(--tg-line-soft);
-}
-
-.ttcc-gen .tg-alert { padding-left: 18px; padding-right: 18px; }
-}
-
-@media (max-width: 640px) {
-	.ttcc-gen { font-size: 16px; }
-	.ttcc-gen .tg-card { border-radius: 12px; }
-	.ttcc-gen .tg-title { font-size: 21px; }
-	.ttcc-gen .tg-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; }
-	.ttcc-gen .tg-field:first-child { grid-column: 1 / -1; }
-	.ttcc-gen .tg-weekpick input[type="date"] { flex: 1; min-width: 0; }
-	.ttcc-gen .tg-seg { width: 100%; }
-	.ttcc-gen .tg-seg button { flex: 1; padding: 9px 4px; min-width: 0; }
-	.ttcc-gen .tg-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-	.ttcc-gen .tg-actions button { padding: 11px 8px; }
-	.ttcc-gen .tg-actions .tg-spacer { display: none; }
-	.ttcc-gen .tg-actions .tg-status { grid-column: 1 / -1; }
-	.ttcc-gen .tg-editor { margin: 12px 10px; }
-	.ttcc-gen .tg-preview-pane { padding: 12px 10px 18px; }
-	.ttcc-gen .tg-line { grid-template-columns: 1fr auto; grid-template-areas: "label time" "acts acts" "warn warn"; }
-	.ttcc-gen .tg-line-acts { justify-content: flex-start; }
-}
-
-/* --- dark scheme (chrome only — the sheet is always paper) ---------------- */
-
-@media (prefers-color-scheme: dark) {
-	.ttcc-gen {
-		--tg-ink: #eef0f6;
-		--tg-ink-soft: #aeb5c8;
-		--tg-ink-faint: #888fa3;
-		--tg-line: rgba(255, 255, 255, .14);
-		--tg-line-soft: rgba(255, 255, 255, .08);
-		--tg-surface: #1b1f2b;
-		--tg-raised: #232837;
-		--tg-canvas: #14171f;
-		--tg-flame-ink: #e3a83b;
-		--tg-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 14px 32px -18px rgba(0, 0, 0, .6);
-	}
-	.ttcc-gen input[type="date"],
-	.ttcc-gen input[type="time"] { color-scheme: dark; }
-	.ttcc-gen button:hover:not(:disabled) { border-color: rgba(255, 255, 255, .28); }
-	.ttcc-gen .tg-primary { background: #2c3a5e; border-color: #2c3a5e; }
-	.ttcc-gen .tg-primary:hover:not(:disabled) { background: #364874; border-color: #364874; }
-	.ttcc-gen .tg-seg button[aria-pressed="true"] { background: #2c3a5e; }
-	.ttcc-gen .tg-tag.is-override { background: rgba(227, 168, 59, .18); color: #f0c877; }
-	.ttcc-gen .tg-tag.is-manual { background: rgba(45, 160, 90, .18); color: #7fd3a1; }
-	.ttcc-gen .tg-hint-line {
-	margin: 0;
-	padding: 10px 26px;
-	font-size: 13px;
-	color: var(--tg-flame-ink);
-	background: #fdf8ee;
-	border-bottom: 1px solid var(--tg-line-soft);
-}
-
-.ttcc-gen .tg-alert { background: rgba(180, 69, 58, .16); color: #f0b0a8; border-color: rgba(180, 69, 58, .3); }
-	.ttcc-gen-notice { background: #1b1f2b; border-color: rgba(255, 255, 255, .14); color: #aeb5c8; }
-}
+.ttcc-gen-notice { max-width: 640px; margin: 0 auto; padding: 22px 24px; background: #eeb040; color: #141d33; font-size: 17px; text-align: center; }

@@ -29,6 +29,15 @@ computes or re-rounds a time. See the plan record and `../../WARPLAN.md` §4.
   by day (`public/js/day-times.js`, tests in `wp-plugin/tests/`), and
   Regular / Holiday switches every week on the sheet at once. Needs a sheet
   service that knows `day_spec` overrides: deploy the service first.
+- **Clergy generator redesign (0.12.0)**: opens on the week's parsha, what is
+  different about it, and one button to copy the tall image; changing a time and setting up
+  the sheet are screens of their own (beside the sheet when there is room).
+  Previews are drawn in the browser from the sheet's HTML with the service's own
+  canvas CSS (`public/js/share-canvas.js`, a copy of `_canvas_css()` in
+  `service/raster.py`: `wp-plugin/tests/share-canvas.test.js` fails if they
+  drift), and the weeks either side are fetched ahead. Images can be
+  copied to the clipboard, downloaded or, on phones, shared. No change to saved data, routes or the service. The
+  `eyebrow` shortcode attribute is gone and `title` is now for screen readers.
 - **Design + style presets**: per-sheet layout (classic / modern), per-type
   fonts, sizes and justification (header / subheader / content), logo + logo
   size (modern). Save a design as a named **preset**, apply it to any sheet, and

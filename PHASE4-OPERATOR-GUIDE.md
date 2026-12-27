@@ -73,32 +73,33 @@ zip/upload. Cutting a release is a tag push; see `RELEASING.md`.
 Put `[ttcc_generator]` on a normal page and any clergy member can produce a
 sheet themselves — no wp-admin login, no styling decisions:
 
-1. Pick the week beginning (Sunday) and how many weeks (1–6).
-2. **Classic** or **Modern** — that is the only styling choice. Everything else
-   (fonts, sizes, logo, colours) comes from the house design: the default style
-   preset if one is saved, otherwise `Settings → Modern layout defaults`.
-3. **Add or adjust times** opens the same kind of editor as the dashboard, with
-   "+ Add a line" at the head of each week:
-   change a minyan time, hide a line (it moves to "Hidden lines" so it can come
-   back), add a line — with or without a time — and add or hide notes.
-   Astronomical times stay read-only.
-   - **By day**: weekday Shacharis, Mincha and Maariv are listed by day. Change a
-     time where it is, or tap a day (say Tues.) to give it its own times.
-   - **Regular / Holiday** above the sheet adds or removes the 9:15am Shacharis,
-     Mon.–Fri., for every week on the sheet.
-   - **Save changes** keeps the edits for whoever opens that week next.
-     **Open a saved week** lists them, and **Earlier versions** under a week's
-     heading brings back one of its last 10 versions. Until you save, changes are
-     yours alone, but your downloads do include them. Saved changes stay on this
-     page: they do not alter the website or the screens.
-4. Above the preview, **Sheet / Square 1:1 / Tall 3:4** switches what is on
-   screen. The two image views show the *actual rendered PNG* the download
-   gives, so a sheet can be checked in its share shape before it goes out.
-5. **Download PDF**, **WhatsApp image** (square 1:1, ready to send), **WhatsApp
-   text** (with Copy and "Open in WhatsApp"), or **Tall image** (3:4 for social).
-   When a range fills more than one printed sheet — a yom-tov fortnight, say —
-   the page says so: the share images cover the first sheet, the PDF has all
-   of them.
+1. The page opens on this week: its parsha, **Different this week** (public
+   holidays, fasts, Yom Tov, Rosh Chodesh, notes, changes made by hand) and the
+   sheet itself. The arrows move a week; tap the dates to start from any day.
+2. **Copy tall image** puts the picture on the clipboard, ready to paste into a
+   chat. The button follows the preview: switch it to Square to copy that, or to
+   A4 to download the PDF. **Download**, **Share** (phones), the WhatsApp text
+   and the other formats are beside it, or on a phone under **Other ways to
+   send**. A browser that cannot copy pictures downloads them instead. When a
+   range fills more than one printed sheet the page says so: the images show the
+   first, the PDF has them all.
+3. **Change a time**, or tap a time on the sheet. Pick **All days** or one day,
+   then step the time or press it to type. **Add a time**, **No minyan**,
+   **Hide this line** (it moves to "Hidden lines" so it can come back) and
+   **Back to calculated** are there too. **The rest of the sheet** at the foot
+   has school holidays, **Add a line** and **Notes**. Astronomical times cannot
+   be changed, so they are not listed.
+4. **Set up sheet**: weeks (1 to 6), Regular or Holiday minyanim (Holiday adds
+   the 9:15am Shacharis, Mon. to Fri.), Weekly or One page, and Classic or
+   Modern. That is the only styling choice: the rest comes from the default
+   style preset, otherwise `Settings → Modern layout defaults`.
+5. **Save changes** keeps the edits for whoever opens that week next. **Saved
+   weeks** lists them, and **Earlier versions** at the foot of a week's changes
+   brings back one of its last 10. Until you save, changes are yours alone, but
+   what you send does include them. Saved changes stay on this page: they do not
+   alter the website or the screens.
+6. **Tall / Square / A4** above the sheet switches the preview. It is laid out
+   exactly as the finished image is, without waiting for one to be made.
 
 Sheets on this page always **fill their page**: the design comes from the house
 preset, but content sizing is forced to Fill, so the block is scaled up
@@ -106,19 +107,15 @@ uniformly — same fonts, same proportions — until it reaches the page. A pres
 saved in `Fixed size` mode would otherwise print at its base font size and end
 halfway down, which reads as dead paper on the PDF and a half-empty WhatsApp
 image. (The dashboard keeps its Fixed option for an operator who wants it.)
-On a normal screen the controls sit in a column to the **left** of the sheet, so
-the whole thing — week picker, buttons and the entire sheet — lands inside the
-window with nothing below the fold. The preview box trims whatever paper is left
-so it hugs the sheet and its border, and **Fit** means the whole sheet on screen:
-it is sized to the window as well as to the panel, so the foot of the sheet
-(where the Shabbos times are) is never cut off. Use &minus;/+ to go in closer and
-scroll. On a phone everything stacks — controls, then the sheet at the width of
-the screen — and the page scrolls as usual.
+In a wide space the controls sit to the **left** of the sheet and the whole
+sheet is kept inside the window, so its foot (where the Shabbos times are) is
+never cut off. Use &minus;/+ to go in closer; the percentage between them fits it
+again. In a narrow space or on a phone, one screen shows at a time.
 
-The page never writes to the archive: edits made there are for that one sheet
-and vanish on reload. Any corrections **you** saved in the dashboard for those
+The page never writes to the archive: edits made there are for that page
+only, and are lost on reload unless saved. Any corrections **you** saved in the dashboard for those
 weeks are applied first, so a clergy member's sheet matches what the shul
-published. Requests are capped at 4 weeks and rate-limited per visitor;
+published. Requests are capped at 6 weeks and rate-limited per visitor;
 `Settings → Clergy generator` can restrict the page to signed-in users (or turn
 it off), and unedited sheets are cached for 30 minutes so browsing weeks is
 cheap.
