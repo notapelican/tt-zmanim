@@ -1,0 +1,13 @@
+name: Image build check (temporary)
+on:
+  push:
+    branches: [claude/affectionate-cannon-59fats]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --progress=plain -t check .
